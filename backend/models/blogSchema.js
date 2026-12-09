@@ -47,7 +47,14 @@ const blogSchema = new mooongose.Schema({
             type : mooongose.Schema.Types.ObjectId,
             ref : "Comment"
         }
-    ]
+    ],
+
+    totalSaves: [
+      {
+        type: mooongose.Schema.Types.ObjectId,
+        ref: "User",
+      },
+    ],
 
 }, {timestamps : true});    //timestamp will add two extra attributes like created at and updated at in your document inside blogs collection
 

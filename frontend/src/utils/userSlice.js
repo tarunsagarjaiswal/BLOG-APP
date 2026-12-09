@@ -13,7 +13,10 @@ const userSlice = createSlice({
             return action.payload;
         },
         logout(state, action) {
-
+            localStorage.removeItem("user");
+            return {
+                token : null,
+            }
         }
     },
 })

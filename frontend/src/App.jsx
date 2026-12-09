@@ -6,10 +6,10 @@ import Navbar from './components/Navbar'
 import Home from './components/Home'
 import AddBlog from './pages/AddBlog'
 import BlogPage from './pages/BlogPage'
+import VerifyUser from './components/VerifyUser'
+import ProfilePage from './pages/ProfilePage'
 
-function App() {
-  // console.log(import.meta.env.VITE_BACKEND_URL);
-
+function App() { 
   return (
     <div className='min-w-full h-screen'>
       <Routes>
@@ -20,6 +20,8 @@ function App() {
         <Route path='/add-blog' element={<AddBlog/>}></Route>
         <Route path='/blog/:id' element={<BlogPage/>}></Route>
         <Route path='/edit/:id' element={<AddBlog edit={true}/>}></Route>
+        <Route path='verify-email/:verificationToken' element={<VerifyUser/>} ></Route>
+        <Route path='/:username' element={<ProfilePage/>}></Route>
         </Route>
       </Routes>
     </div>

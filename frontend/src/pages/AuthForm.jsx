@@ -5,6 +5,9 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useDispatch } from 'react-redux';
 import { login } from '../utils/userSlice';
 import Input from '../components/Input';
+import googleLogo from "../assets/google png.png";
+import { googleAuth } from '../utils/firebase';
+
 
 function AuthForm({ type }) {
 
@@ -14,10 +17,32 @@ function AuthForm({ type }) {
 
     function removeField() {
         setUserData({
-                name: "",
-                email: "",
-                password: ""
-            })
+            name: "",
+            email: "",
+            password: ""
+        })
+    }
+
+    async function handleGoogleAuth() {
+        try {
+            let data = await googleAuth();
+            console.log(data)
+
+            let res = await axios.post(`${import.meta.env.VITE_BACKEND_URL}/google-auth`,
+                {
+                    accessToken: data.accessToken,
+                }
+            );
+
+            dispatch(login(res.data.user));
+            toast.success(res?.data?.message || "Signed")
+            navigate("/");  
+
+            console.log(res)
+        } catch (error) {
+            console.log(error.response);
+            toast.error(error.response.data.message)
+        }
     }
 
     async function handleRegister(e) {
@@ -28,10 +53,17 @@ function AuthForm({ type }) {
             const res = await axios.post(`${import.meta.env.VITE_BACKEND_URL}/${type}`, userData)
             console.log(res);
 
-            dispatch(login(res.data.user));
+            if (type == "signup") {
+                toast.success(res?.data?.message)
 
-            toast.success("Done")
-            navigate("/");
+                navigate("/signin");
+            }
+            else {
+                dispatch(login(res.data.user));
+
+                toast.success(res?.data?.message || "Signed")
+                navigate("/");
+            }
 
         } catch (error) {
             console.log(error.response);
@@ -48,7 +80,7 @@ function AuthForm({ type }) {
     }
 
     return (
-        <div className='w-full max-w-sm flex flex-col items-center mt-24 mx-auto p-8 bg-white rounded-2xl shadow-[0_8px_30px_rgb(0,0,0,0.08)] border border-gray-100 gap-6'>
+        <div className='w-full max-w-sm flex flex-col items-center mt-20 mx-auto p-8 bg-white rounded-2xl shadow-[0_8px_30px_rgb(0,0,0,0.08)] border border-gray-100 gap-6'>
 
             <h1 className='text-3xl font-extrabold text-gray-800 tracking-tight'>{type == "signin" ? "Sign In" : "Sign Up"}</h1>
 
@@ -88,6 +120,16 @@ function AuthForm({ type }) {
                     type == "signup" ? "Register" : "Log In"
                 }
                 </button>
+
+                <p className='text-center'>or</p>
+
+                <div onClick={handleGoogleAuth} className='bg-gray-500 hover:opacity-80 cursor-pointer rounded-2xl gap-3 flex justify-center items-center p-1 w-full'>
+                    <p className='text-white text-xl tracking-tight font-bold'>Continue with</p>
+                    <div className='w-10 h-10'>
+                        <img src={googleLogo} alt="" />
+                    </div>
+                </div>
+
 
                 {
                     type == "signin"

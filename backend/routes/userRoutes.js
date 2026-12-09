@@ -1,7 +1,8 @@
 const express = require("express");
 const User = require("../models/userSchema");
-const {createUser, getAllUsers, getUserById, updateUser, deleteUser, login} = require("../controllers/userController");
+const {createUser, getAllUsers, getUserById, updateUser, deleteUser, login, verifyEmail, googleAuth, followUser} = require("../controllers/userController");
 const route = express.Router();
+const verifyUser = require("../middlewares/auth");
 
 // console.log("user")
 
@@ -11,10 +12,20 @@ route.post("/signin", login)
 
 route.get("/users" , getAllUsers);
 
-route.get("/users/:id" , getUserById)
+route.get("/users/:username" , getUserById)
 
-route.patch("/users/:id", updateUser);
+route.patch("/users/:id", verifyUser, updateUser);
 
-route.delete("/users/:id", deleteUser);
+route.delete("/users/:id", verifyUser, deleteUser);
+
+//email / token verificartion
+route.get("/verify-email/:verificationToken", verifyEmail)
+
+//google auth route
+route.post("/google-auth", googleAuth)
+
+//followCreator / unfollow
+route.patch("/follow/:id", verifyUser, followUser)
+
 
 module.exports = route;

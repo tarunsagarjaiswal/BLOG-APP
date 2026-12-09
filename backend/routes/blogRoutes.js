@@ -1,5 +1,5 @@
 const express = require("express");
-const { getBlogs, createBlog, getBlog, updateBlog, deleteBlog, likeBlog} = require("../controllers/blogController");
+const { getBlogs, createBlog, getBlog, updateBlog, deleteBlog, likeBlog, saveBlog} = require("../controllers/blogController");
 const verifyUser = require("../middlewares/auth");
 const { commentBlog, deleteComment, editComment, likeComment, addNestedComment } = require("../controllers/commentController");
 const upload = require("../utils/multer");
@@ -29,5 +29,8 @@ route.patch('/blogs/edit-comment/:id', verifyUser, editComment)
 route.patch('/blogs/like-comment/:id', verifyUser, likeComment)
 
 route.post("/comment/:parentCommentId/:id", verifyUser, addNestedComment);
+
+//bookmark
+route.patch("/save-blog/:id", verifyUser, saveBlog)
     
 module.exports = route;

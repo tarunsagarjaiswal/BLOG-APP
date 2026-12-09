@@ -6,6 +6,43 @@ import { Link, resolvePath, useParams } from 'react-router-dom'
 import { addSelectedBlog, changeLikes, removeSelectedBlog } from '../utils/selectedBlogSlice';
 import Comment from '../components/Comment';
 import { setisOpen } from '../utils/commentSlice';
+import formatDate from '../utils/fromatDate';
+
+export async function handleSaveBlog(id, token) {
+    try {
+        const res = await axios.patch(`${import.meta.env.VITE_BACKEND_URL}/save-blog/${id}`,
+            {},
+            {
+                headers: {
+                    Authorization: `Bearer ${token}`
+                }
+            }
+        );
+
+        toast.success(res?.data?.message)
+
+    } catch (error) {
+        toast.error(error?.response?.data?.message || "Something went wrong");
+    }
+}
+
+export async function handleFollowCreator(id, token) {
+    try {
+        const res = await axios.patch(`${import.meta.env.VITE_BACKEND_URL}/follow/${id}`,
+            {},
+            {
+                headers: {
+                    Authorization: `Bearer ${token}`
+                }
+            }
+        );
+
+        toast.success(res?.data?.message)
+
+    } catch (error) {
+        toast.error(error?.response?.data?.message || "Something went wrong");
+    }
+}
 
 function BlogPage() {
     const { id } = useParams();
@@ -13,34 +50,38 @@ function BlogPage() {
     const [blogData, setBlogData] = useState(null);
     const [isLike, setIsLike] = useState(false)
 
-    const { token, email, id: userId } = useSelector((state) => state.user)
+    const { token, email, id: userId, profilePic } = useSelector((state) => state.user)
     const { likes, comments, content } = useSelector(state => state.selectedBlogSlice)
     const { isOpen } = useSelector(state => state.commentSlice)
 
     const dispatch = useDispatch()
 
     async function handleLike() {
-        if (token) {
-            const res = await axios.post(`${import.meta.env.VITE_BACKEND_URL}/blogs/like/${blogData._id}`,
-                {},
-                {
-                    headers: {
-                        Authorization: `Bearer ${token}`
+        try {
+            if (token) {
+                const res = await axios.post(`${import.meta.env.VITE_BACKEND_URL}/blogs/like/${blogData._id}`,
+                    {},
+                    {
+                        headers: {
+                            Authorization: `Bearer ${token}`
+                        }
                     }
-                }
-            );
+                );
 
-            console.log(res)
-            dispatch(changeLikes(userId))
+                console.log(res)
+                dispatch(changeLikes(userId))
 
-            setIsLike(prev => !prev);
+                setIsLike(prev => !prev);
 
-            toast.success(res?.data?.message)
-            console.log(blogData.likes.includes(userId))
-        }
+                toast.success(res?.data?.message)
+                console.log(blogData.likes.includes(userId))
+            }
 
-        else {
-            toast.error("please Sign In for liking the Blogs..");
+            else {
+                toast.error("please Sign In for liking the Blogs..");
+            }
+        } catch (error) {
+            toast.error()
         }
     }
 
@@ -60,16 +101,15 @@ function BlogPage() {
 
         } catch (error) {
             toast.error(error?.response?.data?.message);
-
         }
     }
 
     useEffect(() => {
         fetchBlogById();
-        
+
         //window.location.pathname  -->  gives you the current route or path.
         //location -->  gives you the previously route or path.
-        
+
         return () => {
             if ((window.location.pathname != `/edit/${id}` || window.location.pathname != `/blog/${id}`)) {
                 dispatch(removeSelectedBlog());
@@ -78,12 +118,33 @@ function BlogPage() {
         }
     }, [id]);
 
-    
+
     return (
         <div className='mx-auto w-[50%] relative'>
             {blogData ? <div className='max-w-[38.1rem] flex flex-col gap-4'>
-                <h1 className='capitalize text-4xl font-bold'>{blogData?.title}</h1>
-                <h2 className='text-lg opacity-80 font-semibold'>{blogData?.description}</h2>
+                <h1 className='capitalize text-5xl font-bold'>{blogData?.title}</h1>
+                <h2 className='text-xl opacity-80 font-semibold'>{blogData?.description}</h2>
+                <div className='flex items-center gap-3'>
+                    <div>
+                        <Link to={`/@${blogData.creator.username}`}>
+                            <div className='w-9 cursor-pointer'>
+                                <img className='rounded-full w-full h-full object-cover' src={profilePic ? profilePic : `https://api.dicebear.com/10.x/initials/svg?seed=${blogData?.creator?.name}`} alt="" />
+                            </div>
+                        </Link>
+                    </div>
+                    <div className='flex flex-col'>
+                        <div className='flex items-center gap-2'>
+                            <Link to={`/@${blogData.creator.username}`}>
+                            <h1 className='hover:underline cursor-pointer tracking-tighter text-xl'>{blogData?.creator?.name} .</h1>
+                            </Link>
+                            <p onClick={() => handleFollowCreator(blogData?.creator._id, token)} className='cursor-pointer text-green-700 pt-0.5'>{!blogData.creator.followers.includes(userId) ? "follow" : "following"}</p>
+                        </div>
+                        <div className='flex items-center gap-1.5'>
+                            <p>6 min read</p>
+                            <p>{formatDate(blogData?.createdAt)}</p>
+                        </div>
+                    </div>
+                </div>
                 <img className='' src={blogData?.image} alt="" />
                 <Link to={`/edit/${blogData.blogId}`}><button className={`bg-green-400 cursor-pointer w-[18%] px-2 py-2 text-xl font-semibold ${email == blogData?.creator?.email ? "" : "hidden"} `}>EDIT</button></Link>
                 <div className='flex gap-6 text-2xl'>
@@ -101,6 +162,16 @@ function BlogPage() {
                     <div className='flex items-center gap-2'>
                         <i onClick={() => dispatch(setisOpen(!isOpen))} className="cursor-pointer fi fi-sr-comment-alt"></i>
                         <p className='pb-2'>{comments?.length}</p>
+                    </div>
+
+                    <div onClick={(e) => {
+                        e.preventDefault()
+                        handleSaveBlog(blogData._id, token)
+                    }} className='cursor-pointer flex items-center gap-2'>
+                        {blogData?.totalSaves?.includes(userId) ?
+                            (<i className="fi fi-sr-bookmark"></i>) :
+                            (<i className="fi fi-rr-bookmark"></i>)
+                        }
                     </div>
 
                 </div>

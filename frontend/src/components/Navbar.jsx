@@ -3,18 +3,27 @@ import { Link, Outlet } from 'react-router-dom'
 import logo from '/logo.svg?url'
 import { useDispatch, useSelector } from 'react-redux'
 import { setisOpen } from '../utils/commentSlice'
+import { useState } from 'react'
+import { logout } from '../utils/userSlice'
 
 function Navbar() {
-    const { name, token } = useSelector(state => state.user)
+    const { name, token, profilePic } = useSelector(state => state.user)
+    const [showPopUp, setShowPopUp] = useState(false);
+
     const dispatch = useDispatch();
+
+    function handleLogout() {
+        dispatch(logout());
+        setShowPopUp(prev => !prev);
+    }
 
     return (
         <>
             <nav className='sticky top-0 z-10 w-full h-16 bg-white/95 backdrop-blur-sm border-b border-gray-100 shadow-sm flex items-center justify-between px-4 sm:px-8'>
-                
+
                 <div className='flex items-center gap-6'>
-                    <Link 
-                        onClick={() => dispatch(setisOpen(false))} 
+                    <Link
+                        onClick={() => dispatch(setisOpen(false))}
                         to={'/'}
                         className='hover:opacity-80 transition-opacity'
                     >
@@ -23,26 +32,26 @@ function Navbar() {
 
                     <div className='relative hidden sm:block'>
                         <i className="fi fi-rr-search absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400"></i>
-                        <input 
-                            className='w-64 bg-gray-50 border border-gray-200 text-sm text-gray-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-100 focus:border-blue-400 pl-10 pr-4 py-2 rounded-full transition-all duration-200' 
-                            type="search" 
-                            placeholder='Search' 
+                        <input
+                            className='w-64 bg-gray-50 border border-gray-200 text-sm text-gray-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-100 focus:border-blue-400 pl-10 pr-4 py-2 rounded-full transition-all duration-200'
+                            type="search"
+                            placeholder='Search'
                         />
                     </div>
                 </div>
 
                 {/* Right Section: Write & Auth/Profile */}
                 <div className='flex items-center gap-6'>
-                    
+
                     <Link to={"/add-blog"} className='flex items-center gap-2 text-gray-500 hover:text-gray-900 transition-colors group'>
                         <i className="fi fi-rs-drawer-alt text-lg group-hover:-translate-y-0.5 transition-transform"></i>
                         <span className='tracking-tight font-medium'>Write</span>
                     </Link>
 
                     {token ? (
-                        <div className='flex items-center justify-center w-9 h-9 bg-gray-800 text-white rounded-full font-semibold cursor-pointer shadow-sm hover:shadow-md transition-shadow'>
-                            {name ? name.charAt(0).toUpperCase() : 'U'}
-                        </div>
+                            <div onClick={() => setShowPopUp(prev => !prev)} className='w-9 cursor-pointer'>
+                                <img className='rounded-full w-full h-full object-cover' src={profilePic ? profilePic  : `https://api.dicebear.com/10.x/initials/svg?seed=${name}`} alt="" />
+                            </div>
                     ) : (
                         <div className='flex items-center gap-3 tracking-tight text-sm font-medium'>
                             <Link to={'/signin'}>
@@ -59,6 +68,13 @@ function Navbar() {
                         </div>
                     )}
                 </div>
+
+                {showPopUp && 
+                <div  className='w-32 bg-gray-200 shadow-lg rounded-xl absolute right-2 top-14'>
+                    <p className='popup rounded-t-xl'>Profile</p>
+                    <p className='popup'>Setting</p>
+                    <p onClick={handleLogout} className='popup rounded-b-xl'>Logout</p>
+                </div>}
             </nav>
             <Outlet />
         </>

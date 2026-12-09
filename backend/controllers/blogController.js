@@ -10,7 +10,7 @@ const { uploadImage, deleteFromCloudinary } = require("../utils/uploadImages");
 async function getBlog(req, res) {
   try {
     const blogId = req.params.blogId;
-    
+
     const getBlog = await Blog.findOne({ blogId: blogId })
       .populate({
         path: "comments",
@@ -21,7 +21,7 @@ async function getBlog(req, res) {
       })
       .populate({
         path: "creator",
-        select: "name email",
+        select: "name email followers following username ",
       })
       .lean(); // Converts to a plain JS object so we can mutate it freely
 
@@ -40,12 +40,13 @@ async function getBlog(req, res) {
 
         // If this comment has replies (array of ObjectIds)
         if (currentComment.replies && currentComment.replies.length > 0) {
-          
-          // 1. Fetch the full comment documents for these ObjectIds 
-          const fetchedReplies = await Comment.find({ _id: { $in: currentComment.replies } })
+          // 1. Fetch the full comment documents for these ObjectIds
+          const fetchedReplies = await Comment.find({
+            _id: { $in: currentComment.replies },
+          })
             .populate({
               path: "user",
-              select: "name email"
+              select: "name email",
             })
             .lean();
 
@@ -195,7 +196,7 @@ async function updateBlog(req, res) {
     const creator = req.user;
     const blogId = req.params.id;
 
-    const {title, description, draft} = req.body;
+    const { title, description, draft } = req.body;
 
     const { image, images } = req.files || {};
 
@@ -230,10 +231,10 @@ async function updateBlog(req, res) {
     console.log(imagesToDelete);
 
     /*  Promise.all() is a built-in JavaScript method that takes an array of promises and executes them concurrently (at the exact same time) rather than waiting for each one to finish before starting the next. */
-    if(imagesToDelete.length > 0) {
+    if (imagesToDelete.length > 0) {
       await Promise.all(
-        imagesToDelete.map(public_id => deleteFromCloudinary(public_id))
-      )
+        imagesToDelete.map((public_id) => deleteFromCloudinary(public_id)),
+      );
     }
 
     if (images && content && content.blocks) {
@@ -241,7 +242,6 @@ async function updateBlog(req, res) {
       for (let i = 0; i < content.blocks.length; i++) {
         let block = content.blocks[i];
         if (block.type == "image" && block.data.file.image) {
-          
           const { secure_url, public_id } = await uploadImage(
             `data:image/jpeg;base64,${images[imageIdx].buffer.toString("base64")}`,
           );
@@ -266,10 +266,10 @@ async function updateBlog(req, res) {
       blog.imageId = public_id;
     }
 
-    blog.title = title || blog.title
-    blog.description = description || blog.description
-    blog.draft = draft || blog.draft
-    blog.content = content || blog.content 
+    blog.title = title || blog.title;
+    blog.description = description || blog.description;
+    blog.draft = draft || blog.draft;
+    blog.content = content || blog.content;
 
     await blog.save();
 
@@ -278,7 +278,6 @@ async function updateBlog(req, res) {
       message: "blog updated successfully",
       blog: blog,
     });
-
   } catch (error) {
     return res.status(500).json({
       success: false,
@@ -332,7 +331,7 @@ async function deleteBlog(req, res) {
 async function likeBlog(req, res) {
   try {
     const blogId = req.params.id;
-    const creator = req.user;
+    const user = req.user;
 
     const blog = await Blog.findById({ _id: blogId });
     if (!blog) {
@@ -342,10 +341,16 @@ async function likeBlog(req, res) {
       });
     }
 
-    if (!blog.likes.includes(creator)) {
+    if (!blog.likes.includes(user)) {
       await Blog.findByIdAndUpdate(
         blogId,
-        { $push: { likes: creator } },
+        { $push: { likes: user } },
+        { new: true },
+      );
+
+      await User.findByIdAndUpdate(
+        user,
+        { $push: { likeBlogs: blogId } },
         { new: true },
       );
 
@@ -357,7 +362,13 @@ async function likeBlog(req, res) {
     } else {
       await Blog.findByIdAndUpdate(
         blogId,
-        { $pull: { likes: creator } },
+        { $pull: { likes: user } },
+        { new: true },
+      );
+
+      await User.findByIdAndUpdate(
+        user,
+        { $pull: { likeBlogs: blogId } },
         { new: true },
       );
 
@@ -375,6 +386,66 @@ async function likeBlog(req, res) {
   }
 }
 
+async function saveBlog(req, res) {
+  try {
+    const blogId = req.params.id;
+    const user = req.user;
+
+    const blog = await Blog.findById({ _id: blogId });
+    if (!blog) {
+      return res.status(400).json({
+        success: false,
+        message: "Blog does not exist",
+      });
+    }
+
+    if (!blog.totalSaves.includes(user)) {
+      // Changed $set to $push
+      await Blog.findByIdAndUpdate(
+        blogId,
+        { $push: { totalSaves: user } },
+        { new: true },
+      );
+
+      await User.findByIdAndUpdate(
+        user,
+        { $push: { saveBlogs: blogId } },
+        { new: true },
+      );
+
+      return res.status(200).json({
+        isSaved: true,
+        success: true,
+        message: "blog saved successfully",
+      });
+    } else {
+      // Changed likes to totalSaves/saveBlogs, and $unset to $pull
+      await Blog.findByIdAndUpdate(
+        blogId,
+        { $pull: { totalSaves: user } },
+        { new: true },
+      );
+
+      await User.findByIdAndUpdate(
+        user,
+        { $pull: { saveBlogs: blogId } },
+        { new: true },
+      );
+
+      return res.status(200).json({
+        isSaved: false,
+        success: true,
+        message: "blog unsaved successfully",
+      });
+    }
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+}
+
 module.exports = {
   getBlog,
   getBlogs,
@@ -382,4 +453,5 @@ module.exports = {
   updateBlog,
   deleteBlog,
   likeBlog,
+  saveBlog,
 };

@@ -4,10 +4,13 @@ import { useEffect } from 'react';
 import { useState } from 'react'
 import { Link } from 'react-router-dom';
 import formatDate from '../utils/fromatDate';
-import { useDispatch } from 'react-redux';
+import { useDispatch, useSelector } from 'react-redux';
+import { handleSaveBlog } from '../pages/BlogPage';
 
 function Home() {
     const [blogs, setBlogs] = useState([]);
+    const { token, id: userId } = useSelector((state) => state.user)
+
 
     async function fetchBlog() {
         const res = await axios.get(`http://localhost:3000/api/v1/blogs`)
@@ -45,6 +48,17 @@ function Home() {
                                         <i className="cursor-pointer pt-1.5 fi fi-sr-comment-alt"></i>
                                         <p className=''>{blog.comments.length}</p>
                                     </div>
+
+                                    <div onClick={(e) => {
+                                        e.preventDefault()
+                                        handleSaveBlog(blog._id, token)
+                                    }} className='cursor-pointer flex items-center gap-2'>
+                                        {blog?.totalSaves?.includes(userId) ?
+                                            (<i className="fi fi-sr-bookmark"></i>) :
+                                            (<i className="fi fi-rr-bookmark"></i>)
+                                        }
+                                    </div>
+
                                 </div>
                             </div>
                         </div>
