@@ -7,7 +7,7 @@ import { useState } from 'react'
 import { logout } from '../utils/userSlice'
 
 function Navbar() {
-    const { name, token, profilePic } = useSelector(state => state.user)
+    const { name, token, profilePic, username } = useSelector(state => state.user)
     const [showPopUp, setShowPopUp] = useState(false);
 
     const dispatch = useDispatch();
@@ -49,9 +49,9 @@ function Navbar() {
                     </Link>
 
                     {token ? (
-                            <div onClick={() => setShowPopUp(prev => !prev)} className='w-9 cursor-pointer'>
-                                <img className='rounded-full w-full h-full object-cover' src={profilePic ? profilePic  : `https://api.dicebear.com/10.x/initials/svg?seed=${name}`} alt="" />
-                            </div>
+                        <div onClick={() => setShowPopUp(prev => !prev)} className='w-9 cursor-pointer'>
+                            <img className='rounded-full w-full h-full object-cover' src={profilePic ? profilePic : `https://api.dicebear.com/10.x/initials/svg?seed=${name}`} alt="" />
+                        </div>
                     ) : (
                         <div className='flex items-center gap-3 tracking-tight text-sm font-medium'>
                             <Link to={'/signin'}>
@@ -69,12 +69,13 @@ function Navbar() {
                     )}
                 </div>
 
-                {showPopUp && 
-                <div  className='w-32 bg-gray-200 shadow-lg rounded-xl absolute right-2 top-14'>
-                    <p className='popup rounded-t-xl'>Profile</p>
-                    <p className='popup'>Setting</p>
-                    <p onClick={handleLogout} className='popup rounded-b-xl'>Logout</p>
-                </div>}
+                {showPopUp &&
+                    <div className='w-32 bg-gray-200 shadow-lg rounded-xl absolute right-2 top-14'>
+                        <Link to={`/@${username}`}><p className='popup rounded-t-xl'>Profile</p></Link>
+                        <Link to={`/edit-profile`}><p className='popup rounded-t-xl'>Edit-profile</p></Link>
+                        <p className='popup'>Setting</p>
+                        <p onClick={handleLogout} className='popup rounded-b-xl'>Logout</p>
+                    </div>}
             </nav>
             <Outlet />
         </>

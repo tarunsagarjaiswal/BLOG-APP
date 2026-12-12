@@ -7,6 +7,7 @@ import Home from './components/Home'
 import AddBlog from './pages/AddBlog'
 import BlogPage from './pages/BlogPage'
 import VerifyUser from './components/VerifyUser'
+import EditProfile from './pages/EditProfile'
 import ProfilePage from './pages/ProfilePage'
 
 function App() { 
@@ -22,6 +23,7 @@ function App() {
         <Route path='/edit/:id' element={<AddBlog edit={true}/>}></Route>
         <Route path='verify-email/:verificationToken' element={<VerifyUser/>} ></Route>
         <Route path='/:username' element={<ProfilePage/>}></Route>
+        <Route path='/edit-profile' element={<EditProfile/>}></Route>
         </Route>
       </Routes>
     </div>

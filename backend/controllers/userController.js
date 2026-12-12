@@ -232,7 +232,10 @@ async function login(req, res) {
   const { email, password } = req.body;
 
   try {
-    let alreadyExist = await User.findOne({ email });
+    let alreadyExist = await User.findOne({ email }).select(
+      "+password +verify +googleAuth +bio",
+    );
+
     if (alreadyExist == null) {
       return res
         .status(400)
@@ -278,6 +281,7 @@ async function login(req, res) {
       id: alreadyExist._id,
     });
 
+    console.log(alreadyExist.bio);
     return res.status(200).json({
       success: true,
       message: "user logged in successfully",
@@ -287,12 +291,14 @@ async function login(req, res) {
         email: alreadyExist.email,
         profilePic: alreadyExist.profilePic,
         token,
+        username: alreadyExist.username,
+        bio: alreadyExist.bio,
       },
     });
   } catch (error) {
     return res.status(500).json({
       success: false,
-      message: "SOMETHING WENT WROMG WHILE CREATING USER!!!",
+      message: "SOMETHING WENT WROMG WHILE LOGING USER!!!",
       error: error.message,
     });
   }
@@ -323,13 +329,15 @@ async function getAllUsers(req, res) {
 async function getUserById(req, res) {
   try {
     let username = req.params.username;
+
     let user = await User.findOne({ username })
-    .populate("blog followers following likeBlogs saveBlogs")
-    .populate({
-      path : "followers following",
-      select : "name username"
-    })
-    .select("-password -verify -__v -email -googleAuth"); //by using this it will give the error that is written in if(!user) bcauz in findById we are getting in form of object. so it throw different error.
+
+      .populate("blog followers following likeBlogs saveBlogs")
+      .populate({
+        path: "followers following",
+        select: "name username",
+      })
+      .select("-password -verify -__v -email -googleAuth"); //by using this it will give the error that is written in if(!user) bcauz in findById we are getting in form of object. so it throw different error.
 
     if (!user) {
       return res.status(200).json({
@@ -357,23 +365,50 @@ async function getUserById(req, res) {
 async function updateUser(req, res) {
   try {
     let id = req.params.id;
-    let user = await User.findByIdAndUpdate(
-      id,
-      { $set: req.body },
-      { new: true },
-    );
+    const { name, username, bio } = req.body;
+    const image = req.file;
 
-    if (!user) {
-      return res.status(400).json({
-        status: false,
-        message: "user not found",
-      });
+    const user = await User.findById(id);
+    //validation
+
+    if (user.username != username) {
+      const findUser = await User.findOne({ username });
+
+      if (findUser) {
+        return res.status(400).json({
+          status: false,
+          message: "username already taken",
+        });
+      }
     }
+
+    user.username = username;
+    user.bio = bio;
+    user.name = name;
+
+    user.save();
+    // let user = await User.findByIdAndUpdate(
+    //   id,
+    //   { $set: req.body },
+    //   { new: true },
+    // );
+
+    // if (!user) {
+    //   return res.status(400).json({
+    //     status: false,
+    //     message: "user not found",
+    //   });
+    // }
 
     return res.status(200).json({
       success: true,
       message: "User updated successfully",
-      user,
+      user: {
+        name: user.name,
+        username: user.username,
+        profilePic : user.profilePic,
+        bio: user.bio,
+      },
     });
   } catch (error) {
     return res.status(500).json({

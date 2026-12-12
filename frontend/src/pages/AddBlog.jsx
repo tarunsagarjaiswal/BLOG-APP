@@ -35,8 +35,6 @@ function AddBlog({ edit = false }) {
 
 
     async function handlePost() {
-        console.log(blogData);
-
         formData.append("title", blogData.title)
         formData.append("description", blogData.description)
         formData.append("image", blogData.image)
