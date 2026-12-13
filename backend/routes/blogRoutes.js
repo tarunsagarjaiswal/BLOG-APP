@@ -1,7 +1,7 @@
 const express = require("express");
 const { getBlogs, createBlog, getBlog, updateBlog, deleteBlog, likeBlog, saveBlog} = require("../controllers/blogController");
 const verifyUser = require("../middlewares/auth");
-const { commentBlog, deleteComment, editComment, likeComment, addNestedComment } = require("../controllers/commentController");
+const { commentBlog, deleteComment, editComment, likeComment, addNestedComment, searchBlogs } = require("../controllers/commentController");
 const upload = require("../utils/multer");
 const route = express.Router();     //helps you to perform all the methods, and similar like instance of app that is created by express but you can use route.listen() bcauz it is only handle my the main file app.
 
@@ -32,5 +32,7 @@ route.post("/comment/:parentCommentId/:id", verifyUser, addNestedComment);
 
 //bookmark
 route.patch("/save-blog/:id", verifyUser, saveBlog)
+
+route.get("/search-blogs", searchBlogs)
     
 module.exports = route;

@@ -9,6 +9,7 @@ import BlogPage from './pages/BlogPage'
 import VerifyUser from './components/VerifyUser'
 import EditProfile from './pages/EditProfile'
 import ProfilePage from './pages/ProfilePage'
+import SearchBlogs from './components/SearchBlogs'
 
 function App() { 
   return (
@@ -24,6 +25,7 @@ function App() {
         <Route path='verify-email/:verificationToken' element={<VerifyUser/>} ></Route>
         <Route path='/:username' element={<ProfilePage/>}></Route>
         <Route path='/edit-profile' element={<EditProfile/>}></Route>
+        <Route path='/search' element={<SearchBlogs/>}></Route>
         </Route>
       </Routes>
     </div>

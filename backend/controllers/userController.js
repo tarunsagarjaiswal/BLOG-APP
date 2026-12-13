@@ -7,6 +7,7 @@ const { randomUUID } = new ShortUniqueId({ length: 10 });
 
 const { initializeApp, cert } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
+const { deleteFromCloudinary, uploadImage } = require("../utils/uploadImages");
 
 initializeApp({
   credential: cert({
@@ -364,41 +365,72 @@ async function getUserById(req, res) {
 
 async function updateUser(req, res) {
   try {
-    let id = req.params.id;
-    const { name, username, bio } = req.body;
+    const id = req.params.id;
+
+    if (req.user && req.user.toString() !== id) {
+      return res.status(403).json({
+        success: false,
+        message: "You are not authorized to update this profile",
+      });
+    }
+
+    const name = req.body.name?.trim();
+    const username = req.body.username?.trim();
+    const bio = req.body.bio ?? "";
     const image = req.file;
 
+    if (!name || !username) {
+      return res.status(400).json({
+        success: false,
+        message: "Name and username are required",
+      });
+    }
+
     const user = await User.findById(id);
-    //validation
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found",
+      });
+    }
 
-    if (user.username != username) {
+    // Validate username BEFORE touching Cloudinary
+    if (user.username !== username) {
       const findUser = await User.findOne({ username });
-
       if (findUser) {
         return res.status(400).json({
-          status: false,
-          message: "username already taken",
+          success: false,
+          message: "Username already taken",
         });
       }
+    }
+
+    if (image) {
+      if (user.profilePicId) {
+        await deleteFromCloudinary(user.profilePicId);
+      }
+
+      const { secure_url, public_id } = await uploadImage(
+        `data:${image.mimetype};base64,${image.buffer.toString("base64")}`,
+      );
+
+      user.profilePic = secure_url;
+      user.profilePicId = public_id;
+    } else if (!req.body.profilePic) {
+      // User explicitly removed their profile picture
+      if (user.profilePicId) {
+        await deleteFromCloudinary(user.profilePicId);
+      }
+
+      user.profilePic = null;
+      user.profilePicId = null;
     }
 
     user.username = username;
     user.bio = bio;
     user.name = name;
 
-    user.save();
-    // let user = await User.findByIdAndUpdate(
-    //   id,
-    //   { $set: req.body },
-    //   { new: true },
-    // );
-
-    // if (!user) {
-    //   return res.status(400).json({
-    //     status: false,
-    //     message: "user not found",
-    //   });
-    // }
+    await user.save();
 
     return res.status(200).json({
       success: true,
@@ -406,7 +438,7 @@ async function updateUser(req, res) {
       user: {
         name: user.name,
         username: user.username,
-        profilePic : user.profilePic,
+        profilePic: user.profilePic,
         bio: user.bio,
       },
     });
@@ -414,6 +446,7 @@ async function updateUser(req, res) {
     return res.status(500).json({
       success: false,
       message: "Something went wrong while updating user",
+      error: error.message,
     });
   }
 }

@@ -82,15 +82,13 @@ async function deleteComment(req, res) {
     }
 
     if (comment.parentComment) {
-      await Comment.findByIdAndUpdate(
-        comment.parentComment,
-        { $pull: { replies: commentId } }
-      );
+      await Comment.findByIdAndUpdate(comment.parentComment, {
+        $pull: { replies: commentId },
+      });
     } else {
-      await Blog.findByIdAndUpdate(
-        comment.blog._id,
-        { $pull: { comments: commentId } }
-      );
+      await Blog.findByIdAndUpdate(comment.blog._id, {
+        $pull: { comments: commentId },
+      });
     }
 
     async function deleteCommentAndReplies(id) {
@@ -100,7 +98,7 @@ async function deleteComment(req, res) {
 
       if (currentComment.replies && currentComment.replies.length > 0) {
         const deletePromises = currentComment.replies.map((replyId) =>
-          deleteCommentAndReplies(replyId)
+          deleteCommentAndReplies(replyId),
         );
         await Promise.all(deletePromises);
       }
@@ -114,7 +112,6 @@ async function deleteComment(req, res) {
       success: true,
       message: "You deleted the comment successfully.",
     });
-
   } catch (error) {
     return res.status(500).json({
       success: false,
@@ -163,11 +160,10 @@ async function editComment(req, res) {
     });
 
     return res.status(200).json({
-      success: true,  
+      success: true,
       message: "comment edited successfully",
       updatedComment,
     });
-
   } catch (error) {
     return res.status(500).json({
       success: false,
@@ -235,14 +231,14 @@ async function addNestedComment(req, res) {
     if (!comment) {
       res.status(404).json({
         success: false,
-        mesaage: "Parent comment not found",
+        message: "Parent comment not found",
       });
     }
 
     if (!blog) {
       res.status(404).json({
         success: false,
-        mesaage: "Blog not found",
+        message: "Blog not found",
       });
     }
 
@@ -280,10 +276,44 @@ async function addNestedComment(req, res) {
   }
 }
 
+async function searchBlogs(req, res) {
+  try {
+    const {search} = req.query;
+
+    const blog = await Blog.find({
+      $or : [
+        {title : {$regex : search, $options : "i"}},
+        {description : {$regex : search, $options : "i"}}
+      ]
+    })
+    console.log(blog);
+
+    if(blog.length == 0) {
+      return res.status(400).json({
+        success : false,
+        message : "Make sure all words are spelled correctly. Try different keywords. Try more general keywords."
+      })
+    }
+
+    return res.status(200).json({
+      message : true,
+      blog
+    })
+    
+  } catch (error) {
+    console.log(error);
+    res.status(500).json({
+      success: false,
+      message: "Something went wrong from ourside",
+    });
+  }
+}
+
 module.exports = {
   commentBlog,
   deleteComment,
   editComment,
   likeComment,
   addNestedComment,
+  searchBlogs,
 };
