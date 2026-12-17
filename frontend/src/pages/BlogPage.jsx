@@ -111,7 +111,7 @@ function BlogPage() {
         //location -->  gives you the previously route or path.
 
         return () => {
-            if ((window.location.pathname != `/edit/${id}` || window.location.pathname != `/blog/${id}`)) {
+            if (window.location.pathname !== `/edit/${id}` && window.location.pathname !== `/blog/${id}`) {
                 dispatch(removeSelectedBlog());
             }
             dispatch(setisOpen(false))
@@ -135,7 +135,7 @@ function BlogPage() {
                     <div className='flex flex-col'>
                         <div className='flex items-center gap-2'>
                             <Link to={`/@${blogData.creator.username}`}>
-                            <h1 className='hover:underline cursor-pointer tracking-tighter text-xl'>{blogData?.creator?.name} .</h1>
+                                <h1 className='hover:underline cursor-pointer tracking-tighter text-xl'>{blogData?.creator?.name} .</h1>
                             </Link>
                             <p onClick={() => handleFollowCreator(blogData?.creator._id, token)} className='cursor-pointer text-green-700 pt-0.5'>{!blogData.creator.followers.includes(userId) ? "follow" : "following"}</p>
                         </div>

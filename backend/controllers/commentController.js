@@ -278,33 +278,57 @@ async function addNestedComment(req, res) {
 
 async function searchBlogs(req, res) {
   try {
-    const {search} = req.query;
+    const search = req.query.search?.trim() || ""; // UPDATED: safe fallback
+    const tag = req.query.tag?.trim() || "";
 
-    const blog = await Blog.find({
-      $or : [
-        {title : {$regex : search, $options : "i"}},
-        {description : {$regex : search, $options : "i"}}
-      ]
-    })
-    console.log(blog);
+    const page = parseInt(req.query.page) || 1; // UPDATED: default page 1
+    const limit = parseInt(req.query.limit) || 4; // UPDATED: default 4 blogs per page
+    const skip = (page - 1) * limit;
 
-    if(blog.length == 0) {
-      return res.status(400).json({
-        success : false,
-        message : "Make sure all words are spelled correctly. Try different keywords. Try more general keywords."
-      })
+    const query = { draft: false };
+
+    if (tag) {
+      query.tags = { $regex: tag, $options: "i" };
+    } else if (search) {
+      query.$or = [
+        { title: { $regex: search, $options: "i" } },
+        { description: { $regex: search, $options: "i" } },
+        { tags: { $regex: search, $options: "i" } },
+      ];
+    }
+
+    const totalBlogs = await Blog.countDocuments(query);
+    const totalPages = Math.ceil(totalBlogs / limit); // ADDED: needed for numbered pages
+
+    const blogs = await Blog.find(query)
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit)
+      .populate({
+        path: "creator",
+        select: "name email profilePic username",
+      });
+
+    if (blogs.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message:
+          "Make sure all words are spelled correctly. Try different keywords. Try more general keywords.",
+      });
     }
 
     return res.status(200).json({
-      message : true,
-      blog
-    })
-    
+      success: true, // UPDATED: was message: true
+      blogs,
+      hasMore: skip + blogs.length < totalBlogs,
+      totalPages, // ADDED
+      currentPage: page, // ADDED
+    });
   } catch (error) {
     console.log(error);
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
-      message: "Something went wrong from ourside",
+      message: "Something went wrong from our side",
     });
   }
 }

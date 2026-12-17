@@ -22,33 +22,69 @@ function AddBlog({ edit = false }) {
     const dispatch = useDispatch()
 
     const { token } = useSelector((state) => state.user)
-    const { title, description, image, content } = useSelector(state => state.selectedBlogSlice);    //EDIT..
+    const { title, description, image, content, tags, draft } = useSelector(state => state.selectedBlogSlice);    //EDIT..
 
-    const formData = new FormData();
-
-    const [blogData, setBlogData] = useState({ title: "", description: "", image: null, content: null });
+    const [blogData, setBlogData] = useState({
+        title: "", description: "", image: null, content: null, tags: [], draft: false
+    });
 
     const navigate = useNavigate();
     useEffect(() => {
         if (!token) navigate("/signin")
     }, [])
 
+    function deleteTags(index) {
+        const updatedTags = blogData?.tags?.filter((tag, tagIdx) => tagIdx != index);
+        setBlogData(prev => ({ ...prev, tags: updatedTags }));
+    }
+
+    function handleKeyDown(e) {
+        if (e.code === "Space") {
+            e.preventDefault();
+            return;
+        }
+
+        if (e.code === "Enter") {
+            // UPDATED: Added .trim() and safe fallback for tags array
+            const value = e.target.value.trim().toLowerCase();
+            const currentTags = blogData.tags || [];
+
+            if (!value) return;
+
+            if (currentTags.length >= 10) {
+                toast.error("Maximum 10 tags allowed");
+                return;
+            }
+            if (currentTags.includes(value)) {
+                toast.error("Tag already added");
+                return;
+            }
+
+            setBlogData(prev => ({ ...prev, tags: [...currentTags, value] }));
+            e.target.value = "";
+        }
+    }
 
     async function handlePost() {
+        const formData = new FormData();
+
         formData.append("title", blogData.title)
         formData.append("description", blogData.description)
-        formData.append("image", blogData.image)
+        // UPDATED: Only append image if selected so "null" string isn't sent
+        if (blogData.image) {
+            formData.append("image", blogData.image)
+        }
 
         formData.append("content", JSON.stringify(blogData.content))
+        formData.append("tags", JSON.stringify(blogData.tags || []))
+        formData.append("draft", blogData.draft)
 
-        // let images = [];
-        blogData.content.blocks.forEach((it) => {
-            if (it.type == "image") {
+        // UPDATED: Added optional chaining to prevent crash when content is null
+        blogData.content?.blocks?.forEach((it) => {
+            if (it.type == "image" && it.data?.file?.image) {
                 formData.append("images", it.data.file.image)
             }
         })
-
-        // formData.append("images", images)        FormData cannot natively append an array of files.
 
         try {
             const res = await axios.post(`${import.meta.env.VITE_BACKEND_URL}/blogs`,
@@ -74,18 +110,25 @@ function AddBlog({ edit = false }) {
         let newFormData = new FormData();
         newFormData.append("title", blogData.title)
         newFormData.append("description", blogData.description)
-        newFormData.append("image", blogData.image)
+        // UPDATED: Only append image when user selected a new File (not existing URL string)
+        if (blogData.image && typeof blogData.image !== "string") {
+            newFormData.append("image", blogData.image)
+        }
 
         newFormData.append("content", JSON.stringify(blogData.content));
 
+        newFormData.append("tags", JSON.stringify(blogData.tags || []))
+        newFormData.append("draft", blogData.draft)
+
         let existingImages = [];
-        blogData.content.blocks.forEach((it) => {
+        // UPDATED: Added optional chaining to prevent crash when content is null
+        blogData.content?.blocks?.forEach((it) => {
             if (it.type == "image") {
-                if (it.data.file.image) {
+                if (it.data?.file?.image) {
                     newFormData.append("images", it.data.file.image)
                 }
 
-                else {
+                else if (it.data?.file?.url) {
                     existingImages.push({
                         url: it.data.file.url,
                         imageId: it.data.file.imageId
@@ -102,7 +145,8 @@ function AddBlog({ edit = false }) {
         newFormData.append("existingImages", JSON.stringify(existingImages))
 
         try {
-            const res = await axios.patch(`http://localhost:3000/api/v1/blogs/${id}`,
+            // UPDATED: Replaced hardcoded localhost URL with VITE_BACKEND_URL
+            const res = await axios.patch(`${import.meta.env.VITE_BACKEND_URL}/blogs/${id}`,
                 newFormData,
                 {
                     headers: {
@@ -115,33 +159,50 @@ function AddBlog({ edit = false }) {
             navigate("/");
 
         } catch (error) {
-            toast.error(error?.response?.data?.message);
+            // UPDATED: Added fallback error message
+            toast.error(error?.response?.data?.message || "Something went wrong");
         }
     }
 
+    const editorjsRef = useRef(null);
+
     async function fetchBlogById() {
-        // try {
-        //     const res = await axios.get(`${import.meta.env.VITE_BACKEND_URL}/blogs/${id}`)
+        // UPDATED: Use Redux if populated, otherwise re-fetch from backend (fixes refresh on /edit/:id)
+        if (title) {
+            setBlogData({
+                title: title || "",
+                description: description || "",
+                image: image || null,
+                content: content || null,
+                draft: draft ?? false,
+                tags: tags || []
+            });
+            return;
+        }
 
-        //     toast.success(res?.data?.message);
+        try {
+            const res = await axios.get(`${import.meta.env.VITE_BACKEND_URL}/blogs/${id}`);
+            const fetchedBlog = res?.data?.getBlog;
 
-        //     setBlogData({
-        //         title: res?.data?.getBlog?.title,
-        //         description: res?.data?.getBlog?.description,
-        //         image: res?.data?.getBlog?.image
-        //     });
+            if (fetchedBlog) {
+                setBlogData({
+                    title: fetchedBlog.title || "",
+                    description: fetchedBlog.description || "",
+                    image: fetchedBlog.image || null,
+                    content: fetchedBlog.content || null,
+                    draft: fetchedBlog.draft ?? false,
+                    tags: fetchedBlog.tags || []
+                });
 
-        // } catch (error) {
-        //     toast.error(error?.response?.data?.message);
-
-        // }
-
-        setBlogData({
-            title: title,
-            description: description,
-            image: image,
-            content: content,
-        });
+                // UPDATED: Load fetched content into EditorJS after refresh
+                if (editorjsRef.current && fetchedBlog.content) {
+                    await editorjsRef.current.isReady;
+                    editorjsRef.current.render(fetchedBlog.content);
+                }
+            }
+        } catch (error) {
+            toast.error(error?.response?.data?.message || "Failed to load blog");
+        }
     }
 
     useEffect(() => {
@@ -149,16 +210,14 @@ function AddBlog({ edit = false }) {
             fetchBlogById();
     }, [id]);
 
-    const editorjsRef = useRef(null);
-
     useEffect(() => {
-        // Prevent double-initialization in React Strict Mode
         if (!editorjsRef.current) {
             const editorjs = new EditorJS({
                 holder: 'editorjs',     //you have write in the id of the element which you are using.
                 placeholder: "Write Something....",
 
-                data: content,
+                // UPDATED: Only preload Redux content when editing an existing blog
+                data: id ? content : {},
 
                 tools: {
                     header: {
@@ -233,10 +292,8 @@ function AddBlog({ edit = false }) {
 
     }, [])
 
-
     return (
         <div className='max-w-4xl mx-auto mt-8 mb-16 p-4 sm:p-8 flex flex-col gap-6'>
-
             <div className="flex flex-col gap-1">
                 <p className="text-gray-500 font-semibold uppercase tracking-wider pl-1">Title</p>
                 <input
@@ -278,10 +335,58 @@ function AddBlog({ edit = false }) {
                 <input
                     className='hidden'
                     id='image'
-                    onChange={(e) => (setBlogData(prev => ({ ...prev, image: e.target.files[0] })))}
+                    // UPDATED: Guard against clearing image if user cancels file dialog
+                    onChange={(e) => {
+                        if (e.target.files[0]) {
+                            setBlogData(prev => ({ ...prev, image: e.target.files[0] }));
+                        }
+                    }}
                     type="file"
                     accept='image/*'
                 />
+            </div>
+
+            <div className='flex justify-between my-6'>
+                <div className="flex flex-col gap-1 w-[40%]">
+                    <p className="text-gray-500 font-semibold uppercase tracking-wider pl-1">Tags</p>
+                    <input
+                        type='text'
+                        onKeyDown={(e) => handleKeyDown(e)}
+                        placeholder='tags..'
+                        className='h-16 resize-none bg-gray-50 border border-gray-100 rounded-lg p-3 focus:bg-white focus:border-gray-300 focus:ring-2 focus:ring-gray-100 transition-all shadow-sm'
+                    />
+                    <div className='flex justify-between mt-1 mb-2'>
+                        <p className='text-xs opacity-40 tracking-tight font-semibold'>*Click enter to add tags.</p>
+                        {/* UPDATED: Fallback to 0 to prevent NaN + fixed spelling of "remaining" */}
+                        <p className='text-xs opacity-40 tracking-tight font-semibold'>{10 - (blogData?.tags?.length || 0)} tags remaining</p>
+                    </div>
+                    <div className='flex flex-wrap gap-3.5'>
+                        {
+                            blogData?.tags?.map((tag, index) => (
+                                // UPDATED: Added missing key prop
+                                <div key={index} className='flex gap-2 items-center bg-gray-300 rounded-full py-2 px-4 hover:text-white hover:bg-[#427ace]'>
+                                    <p>{tag}</p>
+                                    <i onClick={() => deleteTags(index)} className="cursor-pointer fi fi-rr-cross-circle mt-1"></i>
+                                </div>
+                            ))
+                        }
+                    </div>
+                </div>
+
+                <div className="flex flex-col gap-1 w-[40%]">
+                    <p className="text-gray-500 font-semibold uppercase tracking-wider pl-1">Draft</p>
+                    <select
+                        onChange={(e) => setBlogData(prev => ({ ...prev, draft: e.target.value == "true" ? true : false }))}
+                        className='h-16 resize-none bg-gray-50 border border-gray-100 rounded-lg p-3 focus:bg-white focus:border-gray-300 focus:ring-2 focus:ring-gray-100 transition-all shadow-sm'
+                        name="" id=""
+                        value={blogData.draft}
+                    >
+                        <option value="true">true</option>
+                        <option value="false">false</option>
+                    </select>
+
+                </div>
+
             </div>
 
             <div className="flex flex-col gap-1 mt-2">
@@ -293,21 +398,28 @@ function AddBlog({ edit = false }) {
             </div>
 
             <div className="flex items-center mt-4">
-                {id ? (
+                {blogData.draft ?
                     <button
                         className='bg-blue-300 hover:bg-blue-400 text-blue-900 font-bold px-8 py-2.5 rounded-lg shadow-sm transition-all active:scale-95 cursor-pointer text-base'
-                        onClick={updatePost}
+                        // UPDATED: Added missing onClick handler for Save as Draft
+                        onClick={id ? updatePost : handlePost}
                     >
-                        Update Blog
-                    </button>
-                ) : (
-                    <button
-                        className='bg-blue-300 hover:bg-blue-400 text-blue-900 font-bold px-8 py-2.5 rounded-lg shadow-sm transition-all active:scale-95 cursor-pointer text-base'
-                        onClick={handlePost}
-                    >
-                        POST
-                    </button>
-                )}
+                        Save as Draft
+                    </button> : (id ? (
+                        <button
+                            className='bg-blue-300 hover:bg-blue-400 text-blue-900 font-bold px-8 py-2.5 rounded-lg shadow-sm transition-all active:scale-95 cursor-pointer text-base'
+                            onClick={updatePost}
+                        >
+                            Update Blog
+                        </button>
+                    ) : (
+                        <button
+                            className='bg-blue-300 hover:bg-blue-400 text-blue-900 font-bold px-8 py-2.5 rounded-lg shadow-sm transition-all active:scale-95 cursor-pointer text-base'
+                            onClick={handlePost}
+                        >
+                            POST
+                        </button>
+                    ))}
             </div>
         </div>
     )

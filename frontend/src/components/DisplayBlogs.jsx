@@ -10,9 +10,9 @@ function DisplayBlogs({ blogs }) {
     return (
         <div>
             {
-                blogs.map(blog => (
+                blogs?.map(blog => (
                     <Link key={blog._id} to={`blog/${blog.blogId}`}><div className=' flex items-center justify-between w-full border-b-2  border-[#3323232d]'>
-                        <div className='w-[46%] flex flex-col gap-2'>
+                        <div className='w-[40%] flex flex-col gap-2 my-10'>
                             <div>
                                 {/* <img src="" alt="" /> */}
                                 <p>{blog.creator.name}</p>
@@ -47,7 +47,7 @@ function DisplayBlogs({ blogs }) {
                                 </div>
                             </div>
                         </div>
-                        <div className='w-70 '>
+                        <div className='w-65'>
                             <img src={`${blog.image}`} alt="" />
                         </div>
                     </div></Link>

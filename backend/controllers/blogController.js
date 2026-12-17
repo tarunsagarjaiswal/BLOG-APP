@@ -21,7 +21,7 @@ async function getBlog(req, res) {
       })
       .populate({
         path: "creator",
-        select: "name email followers following username ",
+        select: "name email followers following username profilePic", // UPDATED: Added profilePic for author avatar
       })
       .lean(); // Converts to a plain JS object so we can mutate it freely
 
@@ -73,48 +73,53 @@ async function getBlog(req, res) {
 
 async function getBlogs(req, res) {
   try {
-    const getBlogs = await Blog.find({ draft: false })
+    const page = parseInt(req.query.page) || 1;       // UPDATED: default page 1
+    const limit = parseInt(req.query.limit) || 4;     // UPDATED: default 4 blogs per page
+    const skip = (page - 1) * limit;
+
+    const totalBlogs = await Blog.countDocuments({ draft: false });
+    const totalPages = Math.ceil(totalBlogs / limit); // ADDED: required for numbered page buttons
+
+    const blogs = await Blog.find({ draft: false })
       .populate({
         path: "creator",
-        select: "name", //only shows the name attribute in creator document present inside user collection
-        // select : "-password"        //-password means dont show the password field
+        select: "name email username profilePic",
       })
-      .populate({
-        path: "likes",
-        select: "email name",
-      })
-      .populate({
-        path: "comments",
-        select: "comment user",
-      });
-
-    if (!getBlogs)
-      return res.status(200).json({
-        message: "Add some Blog before fetching it",
-      });
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit);
 
     return res.status(200).json({
+      success: true,
       message: "Blogs fetched successfully",
-      getBlogs,
+      blogs,
+      hasMore: skip + blogs.length < totalBlogs,
+      totalPages,        // ADDED
+      currentPage: page, // ADDED
     });
   } catch (error) {
     return res.status(500).json({
+      success: false,
       message: error.message,
     });
   }
 }
-
 async function createBlog(req, res) {
   try {
     // req.user our custom method which we have make in auth.js for verifying user
     const creator = req.user;
 
-    const { title, description, draft } = req.body;
-    const { image, images } = req.files;
+    const { title, description } = req.body;
+    // UPDATED: Explicitly convert FormData string ("true"/"false") to boolean
+    const draft = req.body.draft === "true" || req.body.draft === true;
+    // UPDATED: Fallback to {} so destructuring doesn't crash when no files are uploaded
+    const { image, images } = req.files || {};
 
     console.log(image);
 
-    const content = JSON.parse(req.body.content);
+    // UPDATED: Guard JSON.parse so missing fields return 400 instead of crashing with 500
+    const content = req.body.content ? JSON.parse(req.body.content) : null;
+    const tags = req.body.tags ? JSON.parse(req.body.tags) : [];
 
     if (!title) {
       return res.status(400).json({ message: "please fill the title" });
@@ -124,24 +129,33 @@ async function createBlog(req, res) {
       return res.status(400).json({ message: "please fill the description" });
     }
 
-    if (!image) {
-      return res.status(400).json({ message: "please upload the imagee" });
+    // UPDATED: Check array length as well
+    if (!image || image.length === 0) {
+      return res.status(400).json({ message: "please upload the image" });
     }
 
-    if (!content) {
+    // UPDATED: Check that content has at least one block
+    if (!content || !content.blocks || content.blocks.length === 0) {
       return res.status(400).json({ message: "Please write the Content" });
     }
 
+    // UPDATED: Check tags.length === 0 since [] is truthy in JavaScript
+    if (!tags || tags.length === 0) {
+      return res.status(400).json({ message: "Please add the tags" });
+    }
+
     const { randomUUID } = new ShortUniqueId({ length: 10 });
+
+    // UPDATED: Trim and collapse extra spaces for a cleaner URL slug
     const blogId =
-      title.toLowerCase().split(" ").join("-") + "-" + randomUUID();
+      title.trim().toLowerCase().split(/\s+/).join("-") + "-" + randomUUID();
     console.log(blogId); //creating route for a particular blog in frontend
 
     let imageIdx = 0;
     for (let i = 0; i < content.blocks.length; i++) {
       let block = content.blocks[i];
-      if (block.type == "image") {
-        // console.log(images[imageIdx]);
+      // UPDATED: Guard images[imageIdx] before accessing .buffer
+      if (block.type == "image" && images && images[imageIdx]) {
         const { secure_url, public_id } = await uploadImage(
           `data:image/jpeg;base64,${images[imageIdx].buffer.toString("base64")}`,
         );
@@ -167,6 +181,7 @@ async function createBlog(req, res) {
       title,
       description,
       draft,
+      tags,
       content,
       creator,
       image: secure_url,
@@ -179,6 +194,15 @@ async function createBlog(req, res) {
       { $push: { blog: blog._id } },
       { new: true },
     );
+
+    if (blog.draft) {
+      return res.status(200).json({
+        success: true,
+        // UPDATED: Fixed typo "public" -> "publish" and included blog object
+        message: "Blog saved as draft. You can publish it from profile page",
+        blog,
+      });
+    }
 
     return res.status(200).json({
       message: "blog created succefully",
@@ -201,6 +225,9 @@ async function updateBlog(req, res) {
     const { image, images } = req.files || {};
 
     const content = req.body.content ? JSON.parse(req.body.content) : null;
+    // UPDATED: Guard JSON.parse for tags
+    const tags = req.body.tags ? JSON.parse(req.body.tags) : null;
+
     const existingImages = req.body.existingImages
       ? JSON.parse(req.body.existingImages)
       : [];
@@ -221,12 +248,14 @@ async function updateBlog(req, res) {
       });
     }
 
+    // UPDATED: Added optional chaining and filtered out undefined imageIds
     const imagesToDelete = (blog.content?.blocks || [])
-      .filter((it) => it.type == "image")
+      .filter((it) => it.type == "image" && it.data?.file?.url)
       .filter(
         (it) => !existingImages.find(({ url }) => url == it.data.file.url),
       )
-      .map((it) => it.data.file.imageId);
+      .map((it) => it.data.file.imageId)
+      .filter(Boolean);
 
     console.log(imagesToDelete);
 
@@ -241,7 +270,8 @@ async function updateBlog(req, res) {
       let imageIdx = 0;
       for (let i = 0; i < content.blocks.length; i++) {
         let block = content.blocks[i];
-        if (block.type == "image" && block.data.file.image) {
+        // UPDATED: Added optional chaining and bounds check on images[imageIdx]
+        if (block.type == "image" && block.data?.file?.image && images[imageIdx]) {
           const { secure_url, public_id } = await uploadImage(
             `data:image/jpeg;base64,${images[imageIdx].buffer.toString("base64")}`,
           );
@@ -257,8 +287,11 @@ async function updateBlog(req, res) {
       }
     }
 
-    if (image != undefined) {
-      await deleteFromCloudinary(blog.imageId);
+    // UPDATED: Check image.length > 0 and guard blog.imageId before deleting
+    if (image && image.length > 0) {
+      if (blog.imageId) {
+        await deleteFromCloudinary(blog.imageId);
+      }
       const { secure_url, public_id } = await uploadImage(
         `data:image/jpeg;base64,${image[0].buffer.toString("base64")}`,
       );
@@ -268,10 +301,23 @@ async function updateBlog(req, res) {
 
     blog.title = title || blog.title;
     blog.description = description || blog.description;
-    blog.draft = draft || blog.draft;
+    // UPDATED: Properly handle toggling draft between true and false
+    if (draft !== undefined) {
+      blog.draft = draft === "true" || draft === true;
+    }
     blog.content = content || blog.content;
+    blog.tags = tags || blog.tags;
 
     await blog.save();
+
+    if (blog.draft) {
+      return res.status(200).json({
+        success: true,
+        // UPDATED: Fixed typo "public" -> "publish" and included blog object
+        message: "Blog saved as draft. You can publish it from profile page",
+        blog: blog,
+      });
+    }
 
     return res.status(200).json({
       success: true,
@@ -291,7 +337,8 @@ async function deleteBlog(req, res) {
     const blogId = req.params.id;
     const creator = req.user;
 
-    const blog = await Blog.findById({ _id: blogId });
+    // UPDATED: Pass blogId directly to findById instead of { _id: blogId }
+    const blog = await Blog.findById(blogId);
 
     if (!blog) {
       return res.status(400).json({
@@ -300,7 +347,8 @@ async function deleteBlog(req, res) {
       });
     }
     console.log(creator, blog.creator);
-    if (creator != blog.creator) {
+    // UPDATED: Safe string comparison for ObjectIds
+    if (creator.toString() !== blog.creator.toString()) {
       return res.status(400).json({
         success: false,
         message: "You are not authorized for this..",
@@ -309,7 +357,8 @@ async function deleteBlog(req, res) {
 
     await deleteFromCloudinary(blog.imageId);
 
-    await Blog.findByIdAndDelete({ _id: blogId });
+    // UPDATED: Pass blogId directly to findByIdAndDelete
+    await Blog.findByIdAndDelete(blogId);
     await User.findByIdAndUpdate(
       creator,
       { $pull: { blog: blogId } },
@@ -333,7 +382,8 @@ async function likeBlog(req, res) {
     const blogId = req.params.id;
     const user = req.user;
 
-    const blog = await Blog.findById({ _id: blogId });
+    // UPDATED: Pass blogId directly to findById
+    const blog = await Blog.findById(blogId);
     if (!blog) {
       return res.status(400).json({
         success: false,
@@ -391,7 +441,8 @@ async function saveBlog(req, res) {
     const blogId = req.params.id;
     const user = req.user;
 
-    const blog = await Blog.findById({ _id: blogId });
+    // UPDATED: Pass blogId directly to findById
+    const blog = await Blog.findById(blogId);
     if (!blog) {
       return res.status(400).json({
         success: false,
