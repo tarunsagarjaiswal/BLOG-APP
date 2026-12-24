@@ -1,240 +1,259 @@
-import axios from 'axios';
-import React, { useEffect, useRef, useState } from 'react';
-import toast from 'react-hot-toast';
-import { useDispatch, useSelector } from 'react-redux';
-import { login } from '../utils/userSlice';
+import axios from "axios";
+import React, { useEffect, useRef, useState } from "react";
+import toast from "react-hot-toast";
+import { useDispatch, useSelector } from "react-redux";
+import { useNavigate } from "react-router-dom";
+import { login } from "../utils/userSlice";
 
 function EditProfile() {
-    const { token, id: userId, name, username, profilePic, bio, email } = useSelector(
-        (state) => state.user || {}
-    );
-    const dispatch = useDispatch();
-    const fileInputRef = useRef(null);
+  const currentUser = useSelector((state) => state.user || {});
+  const { token, id: userId, name, username, profilePic, bio } = currentUser;
 
-    const [isUpdating, setIsUpdating] = useState(false);
-    const [userData, setUserData] = useState({
-        name: name || '',
-        username: username || '',
-        profilePic: profilePic || null,
-        bio: bio || '',
-    });
+  const navigate = useNavigate();
+  const dispatch = useDispatch();
+  const fileInputRef = useRef(null);
 
-    const [initialData, setInitialData] = useState({
-        name: name || '',
-        username: username || '',
-        profilePic: profilePic || null,
-        bio: bio || '',
-    });
+  useEffect(() => {
+    if (!token) {
+      navigate("/signin");
+    }
+  }, [token, navigate]);
 
-    const [preview, setPreview] = useState(profilePic || null);
+  const [isUpdating, setIsUpdating] = useState(false);
+  const [userData, setUserData] = useState({
+    name: name || "",
+    username: username || "",
+    profilePic: profilePic || null,
+    bio: bio || "",
+  });
 
-    useEffect(() => {
-        if (!userData.profilePic) {
-            setPreview(null);
-            return;
-        }
-        if (typeof userData.profilePic === 'string') {
-            setPreview(userData.profilePic);
-            return;
-        }
-        const objectUrl = URL.createObjectURL(userData.profilePic);
-        setPreview(objectUrl);
-        return () => URL.revokeObjectURL(objectUrl);
-    }, [userData.profilePic]);
+  const [initialData, setInitialData] = useState({
+    name: name || "",
+    username: username || "",
+    profilePic: profilePic || null,
+    bio: bio || "",
+  });
 
-    const hasChanges =
-        userData.name !== initialData.name ||
-        userData.username !== initialData.username ||
-        userData.bio !== initialData.bio ||
-        userData.profilePic !== initialData.profilePic;
+  const [preview, setPreview] = useState(profilePic || null);
 
-    const isButtonDisabled = !hasChanges || isUpdating;
-
-    function handleChange(e) {
-        const { name, value, files } = e.target;
-        if (files) {
-            if (files[0]) {
-                setUserData((prev) => ({ ...prev, [name]: files[0] }));
-            }
-            return;
-        }
-        setUserData((prev) => ({ ...prev, [name]: value }));
+  useEffect(() => {
+    if (!userData.profilePic) {
+      setPreview(null);
+      return;
     }
 
-    function handleRemoveImage() {
-        setUserData((prev) => ({ ...prev, profilePic: null }));
-        if (fileInputRef.current) {
-            fileInputRef.current.value = '';
-        }
+    if (typeof userData.profilePic === "string") {
+      setPreview(userData.profilePic);
+      return;
     }
 
-    async function handleUpdateProfile(e) {
-        e.preventDefault();
-        if (isButtonDisabled) return;
+    const objectUrl = URL.createObjectURL(userData.profilePic);
+    setPreview(objectUrl);
 
-        setIsUpdating(true);
-        const formData = new FormData();
-        formData.append('name', userData.name.trim());
-        formData.append('username', userData.username.trim());
-        formData.append('bio', userData.bio ?? '');
-        if (userData.profilePic) {
-            formData.append('profilePic', userData.profilePic);
-        }
+    return () => URL.revokeObjectURL(objectUrl);
+  }, [userData.profilePic]);
 
-        try {
-            const res = await axios.patch(
-                `${import.meta.env.VITE_BACKEND_URL}/users/${userId}`,
-                formData,
-                {
-                    headers: {
-                        'Content-Type': 'multipart/form-data',
-                        Authorization: `Bearer ${token}`,
-                    },
-                }
-            );
+  const hasChanges =
+    userData.name !== initialData.name ||
+    userData.username !== initialData.username ||
+    userData.bio !== initialData.bio ||
+    userData.profilePic !== initialData.profilePic;
 
-            const updated = {
-                name: res?.data?.user?.name || '',
-                username: res?.data?.user?.username || '',
-                profilePic: res?.data?.user?.profilePic || null,
-                bio: res?.data?.user?.bio || '',
-            };
+  const isButtonDisabled = !hasChanges || isUpdating;
 
-            setUserData(updated);
-            setInitialData(updated);
-            dispatch(login({ ...res?.data?.user, email, id: userId, token }));
-            toast.success(res?.data?.message || 'Profile updated');
-        } catch (error) {
-            console.log(error?.response);
-            toast.error(error?.response?.data?.message || 'Something went wrong');
-        } finally {
-            setIsUpdating(false);
-        }
+  function handleChange(e) {
+    const { name: fieldName, value, files } = e.target;
+
+    if (files) {
+      if (files[0]) {
+        setUserData((prev) => ({ ...prev, [fieldName]: files[0] }));
+      }
+      return;
     }
 
-    return (
-        <div className='w-full px-4 py-8'>
-            <div className='w-full max-w-md mx-auto bg-white border border-gray-200 rounded-2xl shadow-sm p-6 sm:p-8'>
-                <h1 className='text-center text-2xl font-bold tracking-tight text-gray-800'>
-                    Edit Profile
-                </h1>
+    setUserData((prev) => ({ ...prev, [fieldName]: value }));
+  }
 
-                <form onSubmit={handleUpdateProfile} className='mt-6 flex flex-col gap-5'>
-                    <div className='flex flex-col items-center gap-3'>
-                        <p className='self-start text-xs text-gray-500 font-semibold uppercase tracking-wider pl-1'>
-                            Photo
-                        </p>
+  function handleRemoveImage() {
+    setUserData((prev) => ({ ...prev, profilePic: null }));
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
+  }
 
-                        <label
-                            htmlFor='image'
-                            className='w-36 h-36 cursor-pointer block rounded-full overflow-hidden shadow-sm hover:shadow-md transition-shadow border-2 border-dashed border-gray-300 hover:border-gray-400'
-                        >
-                            {preview ? (
-                                <img
-                                    className='w-full h-full object-cover'
-                                    src={preview}
-                                    alt='Profile'
-                                />
-                            ) : (
-                                <div className='w-full h-full flex flex-col gap-1.5 justify-center items-center bg-gray-50 hover:bg-gray-100 transition-colors'>
-                                    <i className='fi fi-rr-picture text-2xl text-gray-400'></i>
-                                    <span className='text-xs font-semibold text-gray-600 tracking-wide'>
-                                        SELECT IMAGE
-                                    </span>
-                                </div>
-                            )}
-                        </label>
+  async function handleUpdateProfile(e) {
+    e.preventDefault();
+    if (isButtonDisabled) return;
 
-                        {userData.profilePic && (
-                            <button
-                                type='button'
-                                onClick={handleRemoveImage}
-                                className='cursor-pointer bg-red-500 hover:bg-red-600 text-white text-xs font-medium px-4 py-1.5 rounded-full transition-colors'
-                            >
-                                Remove Photo
-                            </button>
-                        )}
+    setIsUpdating(true);
+    const formData = new FormData();
+    formData.append("name", userData.name.trim());
+    formData.append("username", userData.username.trim());
+    formData.append("bio", userData.bio ?? "");
 
-                        <input
-                            ref={fileInputRef}
-                            className='hidden'
-                            id='image'
-                            onChange={handleChange}
-                            name='profilePic'
-                            type='file'
-                            accept='image/*'
-                        />
-                    </div>
+    if (userData.profilePic) {
+      formData.append("profilePic", userData.profilePic);
+    }
 
-                    <div className='flex flex-col gap-1.5'>
-                        <label
-                            htmlFor='name'
-                            className='text-xs text-gray-500 font-semibold uppercase tracking-wider pl-1'
-                        >
-                            Name
-                        </label>
-                        <input
-                            id='name'
-                            name='name'
-                            className='w-full bg-gray-50 border border-gray-200 rounded-lg px-3.5 py-2.5 text-base font-medium text-gray-800 focus:outline-none focus:bg-white focus:border-gray-400 focus:ring-2 focus:ring-gray-100 placeholder:text-gray-400 transition-all'
-                            value={userData.name}
-                            onChange={handleChange}
-                            type='text'
-                            placeholder='Your name'
-                        />
-                    </div>
+    try {
+      const res = await axios.patch(
+        `${import.meta.env.VITE_BACKEND_URL}/users/${userId}`,
+        formData,
+        {
+          headers: {
+            "Content-Type": "multipart/form-data",
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
 
-                    <div className='flex flex-col gap-1.5'>
-                        <label
-                            htmlFor='username'
-                            className='text-xs text-gray-500 font-semibold uppercase tracking-wider pl-1'
-                        >
-                            Username
-                        </label>
-                        <input
-                            id='username'
-                            name='username'
-                            className='w-full bg-gray-50 border border-gray-200 rounded-lg px-3.5 py-2.5 text-base font-medium text-gray-800 focus:outline-none focus:bg-white focus:border-gray-400 focus:ring-2 focus:ring-gray-100 placeholder:text-gray-400 transition-all'
-                            value={userData.username}
-                            onChange={handleChange}
-                            type='text'
-                            placeholder='username'
-                        />
-                    </div>
+      const updatedUser = {
+        name: res?.data?.user?.name || "",
+        username: res?.data?.user?.username || "",
+        profilePic: res?.data?.user?.profilePic || null,
+        bio: res?.data?.user?.bio || "",
+      };
 
-                    <div className='flex flex-col gap-1.5'>
-                        <label
-                            htmlFor='bio'
-                            className='text-xs text-gray-500 font-semibold uppercase tracking-wider pl-1'
-                        >
-                            Bio
-                        </label>
-                        <textarea
-                            id='bio'
-                            name='bio'
-                            className='w-full h-24 resize-none bg-gray-50 border border-gray-200 rounded-lg p-3.5 text-gray-700 text-sm focus:outline-none focus:bg-white focus:border-gray-400 focus:ring-2 focus:ring-gray-100 placeholder:text-gray-400 transition-all'
-                            value={userData.bio}
-                            onChange={handleChange}
-                            placeholder='Tell people about yourself...'
-                        />
-                    </div>
+      setUserData(updatedUser);
+      setInitialData(updatedUser);
 
-                    {/* Submit */}
-                    <button
-                        type='submit'
-                        disabled={isButtonDisabled}
-                        className={`mt-2 w-full py-2.5 px-6 rounded-full font-semibold text-sm text-white transition-all ${
-                            isButtonDisabled
-                                ? 'bg-green-300 cursor-not-allowed'
-                                : 'bg-green-500 hover:bg-green-600 cursor-pointer shadow-sm active:scale-[0.99]'
-                        }`}
-                    >
-                        {isUpdating ? 'Updating...' : 'Update Profile'}
-                    </button>
-                </form>
-            </div>
-        </div>
-    );
+      // Preserve existing Redux fields (email, token, showLikedBlogs, showSavedBlogs, etc.)
+      dispatch(login({ ...currentUser, ...updatedUser }));
+      toast.success(res?.data?.message || "Profile updated");
+    } catch (error) {
+      toast.error(error?.response?.data?.message || "Something went wrong");
+    } finally {
+      setIsUpdating(false);
+    }
+  }
+
+  return (
+    <div className="w-full px-4 py-8 sm:py-12">
+      <div className="w-full max-w-md mx-auto bg-white border border-gray-200 rounded-2xl shadow-sm p-6 sm:p-8">
+        <h1 className="text-center text-2xl font-bold tracking-tight text-gray-800">
+          Edit Profile
+        </h1>
+
+        <form onSubmit={handleUpdateProfile} className="mt-6 flex flex-col gap-5">
+          {/* Profile Photo */}
+          <div className="flex flex-col items-center gap-3">
+            <p className="self-start text-xs text-gray-500 font-semibold uppercase tracking-wider pl-1">
+              Photo
+            </p>
+
+            <label
+              htmlFor="image"
+              className="w-32 h-32 sm:w-36 sm:h-36 cursor-pointer block rounded-full overflow-hidden shadow-sm hover:shadow-md transition-shadow border-2 border-dashed border-gray-300 hover:border-gray-400"
+            >
+              {preview ? (
+                <img
+                  className="w-full h-full object-cover"
+                  src={preview}
+                  alt="Profile"
+                />
+              ) : (
+                <div className="w-full h-full flex flex-col gap-1.5 justify-center items-center bg-gray-50 hover:bg-gray-100 transition-colors">
+                  <i className="fi fi-rr-picture text-2xl text-gray-400"></i>
+                  <span className="text-xs font-semibold text-gray-600 tracking-wide">
+                    SELECT IMAGE
+                  </span>
+                </div>
+              )}
+            </label>
+
+            {userData.profilePic && (
+              <button
+                type="button"
+                onClick={handleRemoveImage}
+                className="cursor-pointer bg-red-500 hover:bg-red-600 text-white text-xs font-medium px-4 py-1.5 rounded-full transition-colors"
+              >
+                Remove Photo
+              </button>
+            )}
+
+            <input
+              ref={fileInputRef}
+              className="hidden"
+              id="image"
+              onChange={handleChange}
+              name="profilePic"
+              type="file"
+              accept="image/*"
+            />
+          </div>
+
+          {/* Name */}
+          <div className="flex flex-col gap-1.5">
+            <label
+              htmlFor="name"
+              className="text-xs text-gray-500 font-semibold uppercase tracking-wider pl-1"
+            >
+              Name
+            </label>
+            <input
+              id="name"
+              name="name"
+              className="w-full bg-gray-50 border border-gray-200 rounded-lg px-3.5 py-2.5 text-base font-medium text-gray-800 focus:outline-none focus:bg-white focus:border-gray-400 focus:ring-2 focus:ring-gray-100 placeholder:text-gray-400 transition-all"
+              value={userData.name}
+              onChange={handleChange}
+              type="text"
+              placeholder="Your name"
+            />
+          </div>
+
+          {/* Username */}
+          <div className="flex flex-col gap-1.5">
+            <label
+              htmlFor="username"
+              className="text-xs text-gray-500 font-semibold uppercase tracking-wider pl-1"
+            >
+              Username
+            </label>
+            <input
+              id="username"
+              name="username"
+              className="w-full bg-gray-50 border border-gray-200 rounded-lg px-3.5 py-2.5 text-base font-medium text-gray-800 focus:outline-none focus:bg-white focus:border-gray-400 focus:ring-2 focus:ring-gray-100 placeholder:text-gray-400 transition-all"
+              value={userData.username}
+              onChange={handleChange}
+              type="text"
+              placeholder="username"
+            />
+          </div>
+
+          {/* Bio */}
+          <div className="flex flex-col gap-1.5">
+            <label
+              htmlFor="bio"
+              className="text-xs text-gray-500 font-semibold uppercase tracking-wider pl-1"
+            >
+              Bio
+            </label>
+            <textarea
+              id="bio"
+              name="bio"
+              className="w-full h-24 resize-none bg-gray-50 border border-gray-200 rounded-lg p-3.5 text-gray-700 text-sm focus:outline-none focus:bg-white focus:border-gray-400 focus:ring-2 focus:ring-gray-100 placeholder:text-gray-400 transition-all"
+              value={userData.bio}
+              onChange={handleChange}
+              placeholder="Tell people about yourself..."
+            />
+          </div>
+
+          {/* Submit */}
+          <button
+            type="submit"
+            disabled={isButtonDisabled}
+            className={`mt-2 w-full py-2.5 px-6 rounded-full font-semibold text-sm text-white transition-all ${
+              isButtonDisabled
+                ? "bg-green-300 cursor-not-allowed"
+                : "bg-green-600 hover:bg-green-700 cursor-pointer shadow-sm active:scale-[0.99]"
+            }`}
+          >
+            {isUpdating ? "Updating..." : "Update Profile"}
+          </button>
+        </form>
+      </div>
+    </div>
+  );
 }
 
 export default EditProfile;

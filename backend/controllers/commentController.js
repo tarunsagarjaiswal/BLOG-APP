@@ -1,49 +1,50 @@
 const Blog = require("../models/blogSchema");
 const Comment = require("../models/commentSchema");
-const User = require("../models/userSchema");
-const { generateJWT, verifyJWT, decodeJWT } = require("../utils/generateToken");
+
+// Escapes special regex characters so queries like "C++" or "React (v19)" don't crash MongoDB
+function escapeRegex(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
 
 async function commentBlog(req, res) {
   try {
     const blogId = req.params.id;
     const creator = req.user;
-
     const { comment } = req.body;
-    if (!comment || comment.length <= 0) {
+
+    if (!comment || comment.trim().length === 0) {
       return res.status(400).json({
         success: false,
-        message: "Write comment first befor creating it..",
+        message: "Please write a comment before posting",
       });
     }
 
-    const blog = await Blog.findById({ _id: blogId });
+    const blog = await Blog.findById(blogId);
     if (!blog) {
-      return res.status(400).json({
+      return res.status(404).json({
         success: false,
         message: "Blog does not exist",
       });
     }
 
     const newComment = await Comment.create({
-      comment: comment,
+      comment: comment.trim(),
       blog: blogId,
       user: creator,
-    }).then((it) => {
-      return it.populate({
-        path: "user",
-        select: "name email",
-      });
     });
 
-    await Blog.findByIdAndUpdate(
-      blogId,
-      { $push: { comments: newComment._id } },
-      { new: true },
-    );
+    await newComment.populate({
+      path: "user",
+      select: "name email username profilePic",
+    });
 
-    return res.status(200).json({
+    await Blog.findByIdAndUpdate(blogId, {
+      $push: { comments: newComment._id },
+    });
+
+    return res.status(201).json({
       success: true,
-      message: "comment added successfully",
+      message: "Comment added successfully",
       newComment,
     });
   } catch (error) {
@@ -67,38 +68,43 @@ async function deleteComment(req, res) {
     if (!comment) {
       return res.status(404).json({
         success: false,
-        message: "Comment does not exist.",
+        message: "Comment does not exist",
       });
     }
 
-    if (
-      comment.user.toString() !== userId.toString() &&
-      comment.blog.creator._id.toString() !== userId.toString()
-    ) {
+    const isCommentAuthor =
+      comment.user && comment.user.toString() === userId.toString();
+    const isBlogAuthor =
+      comment.blog &&
+      comment.blog.creator &&
+      comment.blog.creator.toString() === userId.toString();
+
+    if (!isCommentAuthor && !isBlogAuthor) {
       return res.status(403).json({
         success: false,
-        message: "You are not authorized to delete this comment.",
+        message: "You are not authorized to delete this comment",
       });
     }
 
+    // Remove reference from either parent comment or blog
     if (comment.parentComment) {
       await Comment.findByIdAndUpdate(comment.parentComment, {
         $pull: { replies: commentId },
       });
-    } else {
+    } else if (comment.blog) {
       await Blog.findByIdAndUpdate(comment.blog._id, {
         $pull: { comments: commentId },
       });
     }
 
+    // Recursively delete this comment and all nested replies underneath it
     async function deleteCommentAndReplies(id) {
-      let currentComment = await Comment.findById(id);
-
+      const currentComment = await Comment.findById(id);
       if (!currentComment) return;
 
       if (currentComment.replies && currentComment.replies.length > 0) {
         const deletePromises = currentComment.replies.map((replyId) =>
-          deleteCommentAndReplies(replyId),
+          deleteCommentAndReplies(replyId)
         );
         await Promise.all(deletePromises);
       }
@@ -110,7 +116,7 @@ async function deleteComment(req, res) {
 
     return res.status(200).json({
       success: true,
-      message: "You deleted the comment successfully.",
+      message: "Comment deleted successfully",
     });
   } catch (error) {
     return res.status(500).json({
@@ -126,42 +132,40 @@ async function editComment(req, res) {
     const creator = req.user;
     const { updatedCommentContent } = req.body;
 
-    const comment = await Comment.findById({ _id: commentId });
+    const comment = await Comment.findById(commentId);
     if (!comment) {
       return res.status(404).json({
         success: false,
-        message: "You have given wrong comment id..",
+        message: "Comment not found",
       });
     }
 
     if (comment.user.toString() !== creator.toString()) {
       return res.status(403).json({
         success: false,
-        message: "You didnt commented on this blog..",
+        message: "You are not authorized to edit this comment",
       });
     }
 
-    if (!updatedCommentContent) {
+    if (!updatedCommentContent || updatedCommentContent.trim().length === 0) {
       return res.status(400).json({
         success: false,
-        message: "You didnt updated your comment..",
+        message: "Comment cannot be empty",
       });
     }
 
     const updatedComment = await Comment.findByIdAndUpdate(
       commentId,
-      { comment: updatedCommentContent },
-      { new: true },
-    ).then((it) => {
-      return it.populate({
-        path: "user",
-        select: "name email",
-      });
+      { comment: updatedCommentContent.trim() },
+      { returnDocument: "after" }
+    ).populate({
+      path: "user",
+      select: "name email username profilePic",
     });
 
     return res.status(200).json({
       success: true,
-      message: "comment edited successfully",
+      message: "Comment edited successfully",
       updatedComment,
     });
   } catch (error) {
@@ -177,37 +181,41 @@ async function likeComment(req, res) {
     const commentId = req.params.id;
     const creator = req.user;
 
-    const comment = await Comment.findById({ _id: commentId });
+    const comment = await Comment.findById(commentId);
     if (!comment) {
       return res.status(404).json({
         success: false,
-        message: "comment does not exist",
+        message: "Comment does not exist",
       });
     }
 
-    if (!comment.likes.includes(creator)) {
-      await Comment.findByIdAndUpdate(
+    const alreadyLiked = comment.likes.some(
+      (id) => id.toString() === creator.toString()
+    );
+
+    if (!alreadyLiked) {
+      const updatedComment = await Comment.findByIdAndUpdate(
         commentId,
-        { $push: { likes: creator } },
-        { new: true },
+        { $addToSet: { likes: creator } },
+        { returnDocument: "after" }
       );
 
       return res.status(200).json({
         success: true,
-        message: "comment liked successfully",
-        comment,
+        message: "Comment liked successfully",
+        comment: updatedComment,
       });
     } else {
-      await Comment.findByIdAndUpdate(
+      const updatedComment = await Comment.findByIdAndUpdate(
         commentId,
         { $pull: { likes: creator } },
-        { new: true },
+        { returnDocument: "after" }
       );
 
       return res.status(200).json({
         success: true,
-        message: "comment disliked successfully",
-        comment,
+        message: "Comment unliked successfully",
+        comment: updatedComment,
       });
     }
   } catch (error) {
@@ -222,83 +230,86 @@ async function addNestedComment(req, res) {
   try {
     const userId = req.user;
     const { id: blogId, parentCommentId } = req.params;
-
-    const blog = await Blog.findById({ _id: blogId });
-    const comment = await Comment.findById(parentCommentId);
-
     const { reply } = req.body;
 
-    if (!comment) {
-      res.status(404).json({
+    if (!reply || reply.trim().length === 0) {
+      return res.status(400).json({
         success: false,
-        message: "Parent comment not found",
+        message: "Please write a reply before submitting",
       });
     }
 
+    const blog = await Blog.findById(blogId);
     if (!blog) {
-      res.status(404).json({
+      return res.status(404).json({
         success: false,
         message: "Blog not found",
+      });
+    }
+
+    const parentComment = await Comment.findById(parentCommentId);
+    if (!parentComment) {
+      return res.status(404).json({
+        success: false,
+        message: "Parent comment not found",
       });
     }
 
     const newReply = await Comment.create({
       blog: blogId,
       parentComment: parentCommentId,
-      comment: reply,
+      comment: reply.trim(),
       user: userId,
-    }).then((it) => {
-      return it.populate({
-        path: "user",
-        select: "name email",
-      });
     });
 
-    await Comment.findByIdAndUpdate(
-      parentCommentId,
-      {
-        $push: { replies: newReply._id },
-      },
-      { new: true },
-    );
+    await newReply.populate({
+      path: "user",
+      select: "name email username profilePic",
+    });
 
-    res.status(200).json({
+    await Comment.findByIdAndUpdate(parentCommentId, {
+      $push: { replies: newReply._id },
+    });
+
+    return res.status(201).json({
       success: true,
       message: "Reply added successfully",
-      newReply: newReply,
+      newReply,
     });
   } catch (error) {
     console.log(error);
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
-      message: "Something went wrong from ourside",
+      message: "Something went wrong on our side",
     });
   }
 }
 
 async function searchBlogs(req, res) {
   try {
-    const search = req.query.search?.trim() || ""; // UPDATED: safe fallback
+    const search = req.query.search?.trim() || "";
     const tag = req.query.tag?.trim() || "";
 
-    const page = parseInt(req.query.page) || 1; // UPDATED: default page 1
-    const limit = parseInt(req.query.limit) || 4; // UPDATED: default 4 blogs per page
+    const page = parseInt(req.query.page, 10) || 1;
+    const limit = parseInt(req.query.limit, 10) || 4;
     const skip = (page - 1) * limit;
 
     const query = { draft: false };
 
     if (tag) {
-      query.tags = { $regex: tag, $options: "i" };
+      const safeTag = escapeRegex(tag);
+      query.tags = { $regex: safeTag, $options: "i" };
     } else if (search) {
+      const safeSearch = escapeRegex(search);
       query.$or = [
-        { title: { $regex: search, $options: "i" } },
-        { description: { $regex: search, $options: "i" } },
-        { tags: { $regex: search, $options: "i" } },
+        { title: { $regex: safeSearch, $options: "i" } },
+        { description: { $regex: safeSearch, $options: "i" } },
+        { tags: { $regex: safeSearch, $options: "i" } },
       ];
     }
 
     const totalBlogs = await Blog.countDocuments(query);
-    const totalPages = Math.ceil(totalBlogs / limit); // ADDED: needed for numbered pages
+    const totalPages = Math.ceil(totalBlogs / limit);
 
     const blogs = await Blog.find(query)
       .sort({ createdAt: -1 })
@@ -309,26 +320,18 @@ async function searchBlogs(req, res) {
         select: "name email profilePic username",
       });
 
-    if (blogs.length === 0) {
-      return res.status(404).json({
-        success: false,
-        message:
-          "Make sure all words are spelled correctly. Try different keywords. Try more general keywords.",
-      });
-    }
-
     return res.status(200).json({
-      success: true, // UPDATED: was message: true
+      success: true,
       blogs,
       hasMore: skip + blogs.length < totalBlogs,
-      totalPages, // ADDED
-      currentPage: page, // ADDED
+      totalPages,
+      currentPage: page,
     });
   } catch (error) {
     console.log(error);
     return res.status(500).json({
       success: false,
-      message: "Something went wrong from our side",
+      message: "Something went wrong on our side",
     });
   }
 }

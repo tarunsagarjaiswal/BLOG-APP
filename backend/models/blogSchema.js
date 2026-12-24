@@ -1,11 +1,11 @@
-const mooongose = require("mongoose");
+const mongoose = require("mongoose");
 
-const blogSchema = new mooongose.Schema(
+const blogSchema = new mongoose.Schema(
   {
     title: {
       type: String,
-      required: true, //mandatory field
-      trim: true, //remove leading and trailing spaces
+      required: true,
+      trim: true,
     },
     description: {
       type: String,
@@ -17,10 +17,10 @@ const blogSchema = new mooongose.Schema(
     },
     draft: {
       type: Boolean,
-      default: false, //like we set the blog public defaulty
+      default: false,
     },
     creator: {
-      type: mooongose.Schema.Types.ObjectId,
+      type: mongoose.Schema.Types.ObjectId,
       ref: "User",
       required: true,
     },
@@ -44,27 +44,26 @@ const blogSchema = new mooongose.Schema(
     ],
     likes: [
       {
-        type: mooongose.Schema.Types.ObjectId,
+        type: mongoose.Schema.Types.ObjectId,
         ref: "User",
       },
     ],
     comments: [
       {
-        type: mooongose.Schema.Types.ObjectId,
+        type: mongoose.Schema.Types.ObjectId,
         ref: "Comment",
       },
     ],
-
     totalSaves: [
       {
-        type: mooongose.Schema.Types.ObjectId,
+        type: mongoose.Schema.Types.ObjectId,
         ref: "User",
       },
     ],
   },
-  { timestamps: true },
-); //timestamp will add two extra attributes like created at and updated at in your document inside blogs collection
+  { timestamps: true }
+);
 
-const Blog = mooongose.model("Blog", blogSchema);
+const Blog = mongoose.model("Blog", blogSchema);
 
 module.exports = Blog;

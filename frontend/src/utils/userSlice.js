@@ -23,12 +23,22 @@ const userSlice = createSlice({
       localStorage.setItem("user", JSON.stringify(action.payload));
       return action.payload;
     },
+
     logout() {
       localStorage.removeItem("user");
       return { token: null };
     },
+
+    updateSetting(state, action) {
+      const updatedUser = {
+        ...state,
+        ...action.payload,
+      };
+      localStorage.setItem("user", JSON.stringify(updatedUser));
+      return updatedUser;
+    },
   },
 });
 
-export const { login, logout } = userSlice.actions;
+export const { login, logout, updateSetting } = userSlice.actions;
 export default userSlice.reducer;

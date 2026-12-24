@@ -1,124 +1,158 @@
 const User = require("../models/userSchema");
 const bcrypt = require("bcrypt");
+const ShortUniqueId = require("short-unique-id");
+const { initializeApp, cert, getApps } = require("firebase-admin/app");
+const { getAuth } = require("firebase-admin/auth");
 const { generateJWT, verifyJWT } = require("../utils/generateToken");
 const transporter = require("../utils/transporter");
-const ShortUniqueId = require("short-unique-id");
-const { randomUUID } = new ShortUniqueId({ length: 10 });
-
-const { initializeApp, cert } = require("firebase-admin/app");
-const { getAuth } = require("firebase-admin/auth");
 const { deleteFromCloudinary, uploadImage } = require("../utils/uploadImages");
 
-initializeApp({
-  credential: cert({
-    type: process.env.FIREBASE_TYPE,
-    project_id: process.env.FIREBASE_PROJECT_ID,
-    private_key_id: process.env.FIREBASE_PRIVATE_KEY_ID,
-    private_key: process.env.FIREBASE_PRIVATE_KEY.replace(/\\n/g, "\n"),
-    client_email: process.env.FIREBASE_CLIENT_EMAIL,
-    client_id: process.env.FIREBASE_CLIENT_ID,
-    auth_uri: process.env.FIREBASE_AUTH_URI,
-    token_uri: process.env.FIREBASE_TOKEN_URI,
-    auth_provider_x509_cert_url:
-      process.env.FIREBASE_AUTH_PROVIDER_X509_CERT_URL,
-    client_x509_cert_url: process.env.FIREBASE_CLIENT_X509_CERT_URL,
-    universe_domain: process.env.FIREBASE_UNIVERSE_DOMAIN,
-  }),
-});
+const { randomUUID } = new ShortUniqueId({ length: 10 });
+
+// Initialize Firebase Admin only once
+if (getApps().length === 0) {
+  initializeApp({
+    credential: cert({
+      type: process.env.FIREBASE_TYPE,
+      project_id: process.env.FIREBASE_PROJECT_ID,
+      private_key_id: process.env.FIREBASE_PRIVATE_KEY_ID,
+      private_key: process.env.FIREBASE_PRIVATE_KEY?.replace(/\\n/g, "\n"),
+      client_email: process.env.FIREBASE_CLIENT_EMAIL,
+      client_id: process.env.FIREBASE_CLIENT_ID,
+      auth_uri: process.env.FIREBASE_AUTH_URI,
+      token_uri: process.env.FIREBASE_TOKEN_URI,
+      auth_provider_x509_cert_url:
+        process.env.FIREBASE_AUTH_PROVIDER_X509_CERT_URL,
+      client_x509_cert_url: process.env.FIREBASE_CLIENT_X509_CERT_URL,
+      universe_domain: process.env.FIREBASE_UNIVERSE_DOMAIN,
+    }),
+  });
+}
+
+// Reusable helper so verification email logic is kept in one place
+async function sendVerificationEmail(email, userId) {
+  const verificationToken = await generateJWT({
+    email: email,
+    id: userId,
+  });
+
+  const frontendUrl = process.env.FRONTEND_URL || "http://localhost:5173";
+  const verifyLink = `${frontendUrl}/verify-email/${verificationToken}`;
+
+  await transporter.sendMail({
+    from: process.env.EMAIL_USER,
+    to: email,
+    subject: "Email Verification",
+    text: `Please verify your email by visiting: ${verifyLink}`,
+    html: `
+      <h1>Click the link below to verify your email</h1>
+      <a href="${verifyLink}">Verify Email</a>
+    `,
+  });
+}
+
+// Auto-fix old accounts in MongoDB that have no username or extra spaces
+async function ensureValidUsername(user) {
+  if (!user.username || !user.username.trim()) {
+    user.username = user.email.split("@")[0] + randomUUID();
+    await user.save();
+  } else if (user.username !== user.username.trim()) {
+    user.username = user.username.trim();
+    await user.save();
+  }
+}
+
+// Reusable helper to format the user object sent to the frontend after login
+function buildAuthUserResponse(user, token) {
+  return {
+    id: user._id,
+    name: user.name,
+    email: user.email,
+    username: user.username,
+    profilePic: user.profilePic,
+    bio: user.bio || "",
+    showLikedBlogs: user.showLikedBlogs,
+    showSavedBlogs: user.showSavedBlogs,
+    token,
+  };
+}
 
 async function createUser(req, res) {
   const { name, email, password } = req.body;
 
   try {
-    if (!name) {
+    if (!name || !name.trim()) {
       return res.status(400).json({
         success: false,
-        message: "please fill the name",
+        message: "Please fill in your name",
       });
     }
 
-    if (!email) {
+    if (!email || !email.trim()) {
       return res.status(400).json({
         success: false,
-        message: "please fill the email",
+        message: "Please fill in your email",
       });
     }
 
-    if (!password) {
+    if (!password || password.length < 6) {
       return res.status(400).json({
         success: false,
-        message: "please fill the password",
+        message: "Password must be at least 6 characters long",
       });
     }
 
-    let alreadyExist = await User.findOne({ email });
+    const cleanEmail = email.trim().toLowerCase();
+
+    // Explicitly select hidden fields (+verify +googleAuth) so we can check them
+    const alreadyExist = await User.findOne({ email: cleanEmail }).select(
+      "+verify +googleAuth"
+    );
 
     if (alreadyExist) {
       if (alreadyExist.googleAuth) {
-        return res.status(404).json({
-          success: true,
-          message: "User alreaady registered with google.",
+        return res.status(400).json({
+          success: false,
+          message: "User already registered with Google. Please continue with Google.",
         });
       }
 
       if (alreadyExist.verify) {
-        return res
-          .status(200)
-          .json({ success: false, message: "user already exist" });
-      } else {
-        let verificationToken = await generateJWT({
-          email: alreadyExist.email,
-          id: alreadyExist._id,
-        });
-
-        const sendingEmail = await transporter.sendMail({
-          from: "robertcarlos6914@gmail.com",
-          to: alreadyExist.email,
-          subject: "Email Verificaton!",
-          text: "Please verfiy your email",
-          html: `<h1>Click on the link to verify your email</h1>
-            <a href="http://localhost:5173/verify-email/${verificationToken}">Verify Email</a>`,
-        });
-
-        return res.status(200).json({
-          success: true,
-          message: "please, Check email for verification",
+        return res.status(400).json({
+          success: false,
+          message: "User already exists. Please sign in.",
         });
       }
+
+      // User exists but never verified email — resend link
+      await sendVerificationEmail(alreadyExist.email, alreadyExist._id);
+
+      return res.status(200).json({
+        success: true,
+        message: "Verification email resent. Please check your inbox.",
+      });
     }
 
     const hashPassword = await bcrypt.hash(password, 10);
-    const username = email.split("@")[0] + randomUUID();
+    const username = cleanEmail.split("@")[0] + randomUUID();
 
     const newUser = await User.create({
-      name: name,
-      email: email,
+      name: name.trim(),
+      email: cleanEmail,
       password: hashPassword,
       username,
     });
 
-    let verificationToken = await generateJWT({
-      email: newUser.email,
-      id: newUser._id,
-    });
+    await sendVerificationEmail(newUser.email, newUser._id);
 
-    const sendingEmail = await transporter.sendMail({
-      from: "robertcarlos6914@gmail.com",
-      to: email,
-      subject: "Email Verificaton!",
-      text: "Please verfiy your email",
-      html: `<h1>Click on the link to verify your email</h1>
-            <a href="http://localhost:5173/verify-email/${verificationToken}">Verify Email</a>`,
-    });
-
-    return res.status(200).json({
+    return res.status(201).json({
       success: true,
-      message: "please, Check email for verification",
+      message: "Account created! Please check your email for verification.",
     });
   } catch (error) {
     return res.status(500).json({
       success: false,
-      message: "SOMETHING WENT WROMG WHILE CREATING USER!!!",
+      message: "Something went wrong while creating user",
       error: error.message,
     });
   }
@@ -130,33 +164,33 @@ async function verifyEmail(req, res) {
     const decodedToken = await verifyJWT(verificationToken);
 
     if (!decodedToken) {
-      return res.status(404).json({
+      return res.status(400).json({
         success: false,
-        message: "Invalid Token or Email",
+        message: "Invalid or expired verification link",
       });
     }
 
-    const { id } = decodedToken;
     const user = await User.findByIdAndUpdate(
-      id,
+      decodedToken.id,
       { verify: true },
-      { new: true },
+      { returnDocument: "after" }
     );
 
     if (!user) {
-      return res
-        .status(400)
-        .json({ success: false, message: "user not exist" });
+      return res.status(404).json({
+        success: false,
+        message: "User does not exist",
+      });
     }
 
     return res.status(200).json({
       success: true,
-      message: "Email verified successfully",
+      message: "Email verified successfully. You can now sign in.",
     });
   } catch (error) {
     return res.status(500).json({
       success: false,
-      message: "Something went wrong!!",
+      message: "Something went wrong during email verification",
       error: error.message,
     });
   }
@@ -166,64 +200,70 @@ async function googleAuth(req, res) {
   try {
     const { accessToken } = req.body;
 
+    if (!accessToken) {
+      return res.status(400).json({
+        success: false,
+        message: "Missing Google authentication token",
+      });
+    }
+
     const response = await getAuth().verifyIdToken(accessToken);
+    const { name, email, picture } = response;
+    const cleanEmail = email.toLowerCase();
 
-    const { name, email } = response;
+    // Explicitly select +googleAuth so we can distinguish Google vs password accounts
+    const existingUser = await User.findOne({ email: cleanEmail }).select(
+      "+googleAuth"
+    );
 
-    let user = await User.findOne({ email });
+    if (existingUser) {
+      if (existingUser.googleAuth) {
+        await ensureValidUsername(existingUser);
 
-    //already registered
-    if (user) {
-      if (user.googleAuth) {
-        let token = await generateJWT({
-          email: user.email,
-          id: user._id,
+        const token = await generateJWT({
+          email: existingUser.email,
+          id: existingUser._id,
         });
 
         return res.status(200).json({
           success: true,
-          message: "logged in successfully",
-          user: {
-            id: user._id,
-            name: user.name,
-            email: user.email,
-            token,
-          },
+          message: "Logged in successfully",
+          user: buildAuthUserResponse(existingUser, token),
         });
       } else {
-        return res.status(404).json({
-          success: true,
-          message: "User alreaady registered without google.",
+        return res.status(400).json({
+          success: false,
+          message: "This email is already registered with password. Please sign in normally.",
         });
       }
     }
 
-    let newUser = await User.create({
-      name,
-      email,
+    // Generate a unique username for the new Google user
+    const username = cleanEmail.split("@")[0] + randomUUID();
+
+    const newUser = await User.create({
+      name: name || cleanEmail.split("@")[0],
+      email: cleanEmail,
+      username,
+      profilePic: picture || null,
       googleAuth: true,
       verify: true,
     });
 
-    let token = await generateJWT({
+    const token = await generateJWT({
       email: newUser.email,
       id: newUser._id,
     });
 
-    return res.status(200).json({
+    return res.status(201).json({
       success: true,
-      message: "Registered successfully",
-      user: {
-        id: newUser._id,
-        name: newUser.name,
-        email: newUser.email,
-        token,
-      },
+      message: "Registered successfully with Google",
+      user: buildAuthUserResponse(newUser, token),
     });
   } catch (error) {
     return res.status(500).json({
       success: false,
-      message: "SOMETHING WENT WROMG WHILE CREATING USER!!!",
+      message: "Something went wrong during Google authentication",
       error: error.message,
     });
   }
@@ -233,73 +273,70 @@ async function login(req, res) {
   const { email, password } = req.body;
 
   try {
-    let alreadyExist = await User.findOne({ email }).select(
-      "+password +verify +googleAuth +bio",
-    );
-
-    if (alreadyExist == null) {
-      return res
-        .status(400)
-        .json({ success: false, message: "user not exist" });
-    }
-
-    if (alreadyExist.googleAuth) {
-      return res.status(404).json({
-        success: true,
-        message: "User alreaady registered with google.",
-      });
-    }
-    const checkPassword = await bcrypt.compare(password, alreadyExist.password);
-    if (checkPassword == false) {
+    if (!email || !password) {
       return res.status(400).json({
         success: false,
-        message: "Incorrecrt Password",
+        message: "Please enter both email and password",
       });
     }
 
-    if (!alreadyExist.verify) {
-      let verificationToken = await generateJWT({
-        email: alreadyExist.email,
-        id: alreadyExist._id,
-      });
+    const cleanEmail = email.trim().toLowerCase();
 
-      const sendingEmail = await transporter.sendMail({
-        from: "robertcarlos6914@gmail.com",
-        to: alreadyExist.email,
-        subject: "Email Verificaton!",
-        text: "Please verfiy your email",
-        html: `<h1>Click on the link to verify your email</h1>
-            <a href="http://localhost:5173/verify-email/${verificationToken}">Verify Email</a>`,
-      });
+    const existingUser = await User.findOne({ email: cleanEmail }).select(
+      "+password +verify +googleAuth"
+    );
 
-      return res
-        .status(200)
-        .json({ success: false, message: "Check your mail for verification" });
+    if (!existingUser) {
+      return res.status(404).json({
+        success: false,
+        message: "User does not exist",
+      });
     }
 
-    let token = await generateJWT({
-      email: alreadyExist.email,
-      id: alreadyExist._id,
+    if (existingUser.googleAuth) {
+      return res.status(400).json({
+        success: false,
+        message: "This account uses Google Sign-In. Please continue with Google.",
+      });
+    }
+
+    const isPasswordValid = await bcrypt.compare(
+      password,
+      existingUser.password
+    );
+
+    if (!isPasswordValid) {
+      return res.status(401).json({
+        success: false,
+        message: "Incorrect password",
+      });
+    }
+
+    if (!existingUser.verify) {
+      await sendVerificationEmail(existingUser.email, existingUser._id);
+
+      return res.status(403).json({
+        success: false,
+        message: "Email not verified. A new verification link has been sent to your inbox.",
+      });
+    }
+
+    await ensureValidUsername(existingUser);
+
+    const token = await generateJWT({
+      email: existingUser.email,
+      id: existingUser._id,
     });
 
-    console.log(alreadyExist.bio);
     return res.status(200).json({
       success: true,
-      message: "user logged in successfully",
-      user: {
-        id: alreadyExist._id,
-        name: alreadyExist.name,
-        email: alreadyExist.email,
-        profilePic: alreadyExist.profilePic,
-        token,
-        username: alreadyExist.username,
-        bio: alreadyExist.bio,
-      },
+      message: "User logged in successfully",
+      user: buildAuthUserResponse(existingUser, token),
     });
   } catch (error) {
     return res.status(500).json({
       success: false,
-      message: "SOMETHING WENT WROMG WHILE LOGING USER!!!",
+      message: "Something went wrong while logging in",
       error: error.message,
     });
   }
@@ -307,58 +344,78 @@ async function login(req, res) {
 
 async function getAllUsers(req, res) {
   try {
-    let users = await User.find({});
-    if (users.length == 0)
+    const users = await User.find({}).select("-__v");
+
+    if (users.length === 0) {
       return res.status(200).json({
-        success: false,
-        message: "Please create users before fetching them",
+        success: true,
+        message: "No users found",
+        users: [],
       });
+    }
 
     return res.status(200).json({
       success: true,
-      message: "user fetched successfully",
-      users: users,
+      message: "Users fetched successfully",
+      users,
     });
   } catch (error) {
     return res.status(500).json({
       success: false,
-      message: "SOMETHING WENT WROMG WHILE FETCHING USER!!!",
+      message: "Something went wrong while fetching users",
     });
   }
 }
 
 async function getUserById(req, res) {
   try {
-    let username = req.params.username;
+    const username = req.params.username;
 
-    let user = await User.findOne({ username })
-
-      .populate("blog followers following likeBlogs saveBlogs")
+    // Populate blogs along with their creator so DisplayBlogs can show author name & avatar
+    const user = await User.findOne({ username })
+      .populate({
+        path: "blog",
+        populate: {
+          path: "creator",
+          select: "name username profilePic",
+        },
+      })
+      .populate({
+        path: "likeBlogs",
+        populate: {
+          path: "creator",
+          select: "name username profilePic",
+        },
+      })
+      .populate({
+        path: "saveBlogs",
+        populate: {
+          path: "creator",
+          select: "name username profilePic",
+        },
+      })
       .populate({
         path: "followers following",
-        select: "name username",
+        select: "name username profilePic",
       })
-      .select("-password -verify -__v -email -googleAuth"); //by using this it will give the error that is written in if(!user) bcauz in findById we are getting in form of object. so it throw different error.
+      .select("-password -verify -__v -email -googleAuth");
 
     if (!user) {
-      return res.status(200).json({
+      return res.status(404).json({
         success: false,
-        message: "Please create users before fetching them",
+        message: "User not found",
       });
     }
 
-    console.log(user._id); //out => new ObjectId('6a7b0b18734d4481545d515b')
-    console.log(user.id); //out => 6a7b0b18734d4481545d515b
-
     return res.status(200).json({
       success: true,
-      message: "user fetched successfully",
-      user: user,
+      message: "User fetched successfully",
+      user,
     });
   } catch (error) {
     return res.status(500).json({
       success: false,
-      message: "SOMETHING WENT WROMG WHILE FETCHING USER!!!",
+      message: "Something went wrong while fetching user",
     });
   }
 }
@@ -367,7 +424,7 @@ async function updateUser(req, res) {
   try {
     const id = req.params.id;
 
-    if (req.user && req.user.toString() !== id) {
+    if (req.user.toString() !== id.toString()) {
       return res.status(403).json({
         success: false,
         message: "You are not authorized to update this profile",
@@ -394,13 +451,13 @@ async function updateUser(req, res) {
       });
     }
 
-    // Validate username BEFORE touching Cloudinary
+    // Check username availability before uploading/deleting images
     if (user.username !== username) {
-      const findUser = await User.findOne({ username });
-      if (findUser) {
+      const existingUsername = await User.findOne({ username });
+      if (existingUsername) {
         return res.status(400).json({
           success: false,
-          message: "Username already taken",
+          message: "Username is already taken",
         });
       }
     }
@@ -411,7 +468,7 @@ async function updateUser(req, res) {
       }
 
       const { secure_url, public_id } = await uploadImage(
-        `data:${image.mimetype};base64,${image.buffer.toString("base64")}`,
+        `data:${image.mimetype};base64,${image.buffer.toString("base64")}`
       );
 
       user.profilePic = secure_url;
@@ -434,7 +491,7 @@ async function updateUser(req, res) {
 
     return res.status(200).json({
       success: true,
-      message: "User updated successfully",
+      message: "Profile updated successfully",
       user: {
         name: user.name,
         username: user.username,
@@ -455,11 +512,18 @@ async function deleteUser(req, res) {
   try {
     const id = req.params.id;
 
-    let user = await User.findByIdAndDelete({ _id: id });
+    if (req.user.toString() !== id.toString()) {
+      return res.status(403).json({
+        success: false,
+        message: "You are not authorized to delete this account",
+      });
+    }
+
+    const user = await User.findByIdAndDelete(id);
     if (!user) {
-      return res.status(400).json({
-        status: false,
-        message: "user not found",
+      return res.status(404).json({
+        success: false,
+        message: "User not found",
       });
     }
 
@@ -477,30 +541,35 @@ async function deleteUser(req, res) {
 
 async function followUser(req, res) {
   try {
-    const id = req.params.id;
+    const targetUserId = req.params.id;
     const followerId = req.user;
 
-    let user = await User.findById(id);
-
-    if (!user) {
+    if (targetUserId.toString() === followerId.toString()) {
       return res.status(400).json({
+        success: false,
+        message: "You cannot follow yourself",
+      });
+    }
+
+    const targetUser = await User.findById(targetUserId);
+    if (!targetUser) {
+      return res.status(404).json({
         success: false,
         message: "User not found",
       });
     }
 
-    if (!user.followers.includes(followerId)) {
-      await User.findByIdAndUpdate(
-        id,
-        { $push: { followers: followerId } },
-        { new: true },
-      );
+    const alreadyFollowing = targetUser.followers.some(
+      (id) => id.toString() === followerId.toString()
+    );
 
-      await User.findByIdAndUpdate(
-        followerId,
-        { $push: { following: id } },
-        { new: true },
-      );
+    if (!alreadyFollowing) {
+      await User.findByIdAndUpdate(targetUserId, {
+        $addToSet: { followers: followerId },
+      });
+      await User.findByIdAndUpdate(followerId, {
+        $addToSet: { following: targetUserId },
+      });
 
       return res.status(200).json({
         isFollowed: true,
@@ -508,17 +577,12 @@ async function followUser(req, res) {
         message: "User followed successfully",
       });
     } else {
-      await User.findByIdAndUpdate(
-        id,
-        { $pull: { followers: followerId } },
-        { new: true },
-      );
-
-      await User.findByIdAndUpdate(
-        followerId,
-        { $pull: { following: id } },
-        { new: true },
-      );
+      await User.findByIdAndUpdate(targetUserId, {
+        $pull: { followers: followerId },
+      });
+      await User.findByIdAndUpdate(followerId, {
+        $pull: { following: targetUserId },
+      });
 
       return res.status(200).json({
         isFollowed: false,
@@ -526,6 +590,38 @@ async function followUser(req, res) {
         message: "User unfollowed successfully",
       });
     }
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+}
+
+async function changeLikedSavedBlog(req, res) {
+  try {
+    const userId = req.user;
+    const { showSavedBlogs, showLikedBlogs } = req.body;
+
+    const updatedUser = await User.findByIdAndUpdate(
+      userId,
+      { showSavedBlogs, showLikedBlogs },
+      { returnDocument: "after" }
+    );
+
+    if (!updatedUser) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Visibility updated successfully",
+      showSavedBlogs: updatedUser.showSavedBlogs,
+      showLikedBlogs: updatedUser.showLikedBlogs,
+    });
   } catch (error) {
     return res.status(500).json({
       success: false,
@@ -544,4 +640,5 @@ module.exports = {
   verifyEmail,
   googleAuth,
   followUser,
+  changeLikedSavedBlog,
 };

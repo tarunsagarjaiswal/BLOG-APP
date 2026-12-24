@@ -1,35 +1,40 @@
 import React from "react";
-import DisplayBlogs from "./DisplayBlogs";
-import usePagination from "../hooks/usePagination";
 import { Link } from "react-router-dom";
+import DisplayBlogs from "./DisplayBlogs";
+import { BlogListSkeleton } from "./Skeleton";
+import usePagination from "../hooks/usePagination";
+
+const RECOMMENDED_TOPICS = ["React", "Node", "MERN", "Express", "JavaScript", "MongoDB"];
 
 function Home() {
-  const { blogs, totalPages, page, setPage, loading } = usePagination({ // UPDATED: destructured totalPages & page
+  const { blogs, totalPages, page, setPage, loading } = usePagination({
     path: "blogs",
-    limit: 4,        // UPDATED: 4 blogs per page
-    mode: "replace", // ADDED: show one page at a time
+    limit: 4,
+    mode: "replace",
   });
 
-  async function handleTags() {
-    
+  function handlePageChange(newPage) {
+    setPage(newPage);
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   return (
-    <div className="w-[63%] mx-auto flex gap-10">
-      <div className="w-[64%] mb-5 flex flex-col py-10 gap-10">
-        {loading ? ( // ADDED: loading feedback while switching pages
-          <p className="text-center text-gray-500">Loading...</p>
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 flex flex-col lg:flex-row gap-8 lg:gap-10">
+      {/* Main Blog Feed */}
+      <div className="w-full lg:w-[68%] py-6 sm:py-10 flex flex-col gap-8">
+        {loading ? (
+          <BlogListSkeleton count={4} />
         ) : (
           <DisplayBlogs blogs={blogs} />
         )}
 
-        {/* UPDATED: replaced Load more with page-wise controls */}
+        {/* Pagination Controls */}
         {totalPages > 1 && (
-          <div className="flex items-center justify-center gap-2">
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
             <button
               disabled={page === 1 || loading}
-              onClick={() => setPage((prev) => prev - 1)}
-              className="px-3 py-1 rounded-lg border cursor-pointer disabled:opacity-50"
+              onClick={() => handlePageChange(page - 1)}
+              className="px-3.5 py-1.5 text-sm rounded-lg border border-gray-300 hover:bg-gray-50 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
             >
               Prev
             </button>
@@ -39,11 +44,12 @@ function Home() {
                 <button
                   key={pageNum}
                   disabled={loading}
-                  onClick={() => setPage(pageNum)}
-                  className={`px-3 py-1 rounded-lg border cursor-pointer ${page === pageNum
-                    ? "bg-blue-500 text-white font-semibold"
-                    : "bg-white text-black"
-                    }`}
+                  onClick={() => handlePageChange(pageNum)}
+                  className={`px-3.5 py-1.5 text-sm rounded-lg border cursor-pointer transition-colors ${
+                    page === pageNum
+                      ? "bg-blue-600 text-white border-blue-600 font-semibold"
+                      : "bg-white text-gray-700 border-gray-300 hover:bg-gray-50"
+                  }`}
                 >
                   {pageNum}
                 </button>
@@ -52,8 +58,8 @@ function Home() {
 
             <button
               disabled={page === totalPages || loading}
-              onClick={() => setPage((prev) => prev + 1)}
-              className="px-3 py-1 rounded-lg border cursor-pointer disabled:opacity-50"
+              onClick={() => handlePageChange(page + 1)}
+              className="px-3.5 py-1.5 text-sm rounded-lg border border-gray-300 hover:bg-gray-50 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
             >
               Next
             </button>
@@ -61,22 +67,24 @@ function Home() {
         )}
       </div>
 
-      <div className='w-[28%] border-l py-10 pl-8 min-h-[calc(100vh-70px)] border-black/20'>
-        <div className="w-full">
-          <h1 className="text-xl font-semibold mb-5">Recommended Topics</h1>
-          <div className="flex flex-wrap gap-3.5">
-            {
-              ["React", "Node", "MERN", "Express"].map((tag, index) => (
-                <Link to={`/tag/${tag}`}>
-                  <div onClick={() => handleTags()} key={index} className='bg-gray-200 rounded-full py-2 px-4 cursor-pointer hover:text-white hover:bg-[#427ace]'>
-                    <p on>{tag}</p>
-                  </div>
-                </Link>
-              ))
-            }
+      {/* Sidebar: Recommended Topics */}
+      <aside className="w-full lg:w-[32%] border-t lg:border-t-0 lg:border-l border-gray-200 py-8 lg:py-10 lg:pl-8 lg:min-h-[calc(100vh-64px)]">
+        <div className="lg:sticky lg:top-24">
+          <h2 className="text-lg sm:text-xl font-semibold text-gray-900 mb-4">
+            Recommended Topics
+          </h2>
+
+          <div className="flex flex-wrap gap-2.5">
+            {RECOMMENDED_TOPICS.map((tag) => (
+              <Link key={tag} to={`/tag/${tag}`}>
+                <span className="inline-block bg-gray-100 text-gray-700 text-sm font-medium rounded-full py-2 px-4 cursor-pointer hover:text-white hover:bg-blue-600 transition-colors">
+                  {tag}
+                </span>
+              </Link>
+            ))}
           </div>
         </div>
-      </div>
+      </aside>
     </div>
   );
 }

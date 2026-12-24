@@ -1,30 +1,41 @@
-// ATLAS   username => dingdingshin67_db_user,  pass => RIc8cEcejfaKOmQl
+// Load .env variables FIRST before importing any routes/controllers
+require("dotenv").config();
+
 const express = require("express");
 const cors = require("cors");
 const dbConnect = require("./config/dbConnect");
-const User = require("./models/userSchema");
-const userRoute = require("./routes/userRoutes"); // prints user that is written in route file bacuz firstly middleware will run then it goes to the request.
-const blogRoute = require("./routes/blogRoutes"); // prints blog that is wriiten in route file bacuz firstly middleware will run then it goes to the request.
 const cloudinaryConfig = require("./config/cloudinaryConfig");
+const userRoute = require("./routes/userRoutes");
+const blogRoute = require("./routes/blogRoutes");
+
 const app = express();
 
-//for getting variables from .env file
-require("dotenv").config();
+// Allow frontend origin from .env (falls back to local Vite port)
+app.use(
+  cors({
+    origin: process.env.FRONTEND_URL || "http://localhost:5173",
+    credentials: true,
+  })
+);
 
-// 2. Use the cors middleware (allows all origins by default)
-app.use(cors({ origin: "http://localhost:5173" }));
 app.use(express.json());
 
-// <------------------------- USERS ROUTE ------------------------->
-app.use("/api/v1", userRoute); //in build middleware, connects with your mini-app(userRoute.js, etc.).
+// Simple health-check route to verify server is live after deployment
+app.get("/", (req, res) => {
+  return res.status(200).json({
+    success: true,
+    message: "Blog App backend is running",
+  });
+});
 
-// <------------------------- BLOGS ROUTE ------------------------->
-app.use("/api/v1", blogRoute); //in build middleware
+// Routes
+app.use("/api/v1", userRoute);
+app.use("/api/v1", blogRoute);
 
 const PORT = process.env.PORT || 5000;
 
 app.listen(PORT, () => {
-  console.log("server started");
+  console.log(`Server started on port ${PORT}`);
   dbConnect();
   cloudinaryConfig();
 });
